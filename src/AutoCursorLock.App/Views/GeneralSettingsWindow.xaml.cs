@@ -1,4 +1,4 @@
-﻿// Copyright(c) James La Novara-Gsell. All Rights Reserved.
+﻿// Copyright (c) James La Novara-Gsell. All Rights Reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 namespace AutoCursorLock.App.Views;
@@ -49,6 +49,15 @@ public partial class GeneralSettingsWindow : Window
     {
         get => this.userSettings.LoggingSwitch.MinimumLevel;
         set => this.userSettings.LoggingSwitch.MinimumLevel = value;
+    }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether minimized windows are hidden in the notification area.
+    /// </summary>
+    public bool MinimizeToTray
+    {
+        get => this.userSettings.MinimizeToTray;
+        set => this.userSettings.MinimizeToTray = value;
     }
 
     /// <summary>

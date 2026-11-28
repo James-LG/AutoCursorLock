@@ -45,7 +45,10 @@ public static class UserSettingsExtensions
             processes,
             userSettingsModel.HotKey?.ToViewModel(id: 0),
             loggingLevelSwitch
-        );
+        )
+        {
+            MinimizeToTray = userSettingsModel.MinimizeToTray,
+        };
 
         return new ConversionResult<UserSettings>(userSettings, failures);
     }
@@ -62,6 +65,7 @@ public static class UserSettingsExtensions
             HotKey = userSettings.HotKey?.ToModel(),
             AppLocks = userSettings.EnabledProcesses.Select(p => p.ToModel()).ToArray(),
             LogLevel = userSettings.LoggingSwitch.MinimumLevel,
+            MinimizeToTray = userSettings.MinimizeToTray,
         };
     }
 }

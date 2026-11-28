@@ -64,6 +64,11 @@ public class UserSettings : INotifyPropertyChanged
     /// </summary>
     public LoggingLevelSwitch LoggingSwitch { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether minimized windows are hidden in the notification area.
+    /// </summary>
+    public bool MinimizeToTray { get; set; } = true;
+
     private void NotifyPropertyChanged(string propertyName)
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
