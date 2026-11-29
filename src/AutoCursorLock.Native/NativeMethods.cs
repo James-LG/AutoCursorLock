@@ -99,6 +99,12 @@ public static class NativeMethods
     public static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
     public static extern WindowStyles GetWindowLong(IntPtr hwnd, GetWindowLongIndex index);
 
     [DllImport("user32.dll")]
