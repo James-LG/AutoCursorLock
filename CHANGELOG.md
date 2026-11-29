@@ -7,11 +7,6 @@
 
 * Minimize to Tray (Hide from Taskbar) [#42](https://www.github.com/James-LG/AutoCursorLock/issues/42) ([ff7357b](https://www.github.com/James-LG/AutoCursorLock/commit/ff7357b44ad9788afde99890063c705739ebc958))
 
-
-### Bug Fixes
-
-* updated version in version.txt ([a9f8c2a](https://www.github.com/James-LG/AutoCursorLock/commit/a9f8c2acb38f4f4188453fc3dcbb0b0577233afb))
-
 ### [2.2.1](https://www.github.com/James-LG/AutoCursorLock/compare/v2.2.0...v2.2.1) (2025-02-14)
 
 
