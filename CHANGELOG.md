@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://www.github.com/James-LG/AutoCursorLock/compare/v2.2.1...v2.3.0) (2026-11-29)
+
+
+### Features
+
+* Minimize to Tray (Hide from Taskbar) [#42](https://www.github.com/James-LG/AutoCursorLock/issues/42) ([ff7357b](https://www.github.com/James-LG/AutoCursorLock/commit/ff7357b44ad9788afde99890063c705739ebc958))
+
 ### [2.2.1](https://www.github.com/James-LG/AutoCursorLock/compare/v2.2.0...v2.2.1) (2025-02-14)
 
 
