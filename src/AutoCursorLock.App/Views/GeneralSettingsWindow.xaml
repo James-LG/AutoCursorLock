@@ -14,6 +14,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <TextBlock
@@ -42,6 +43,18 @@
             Margin="5"
             ItemsSource="{Binding LogEventLevels}" 
             SelectedItem="{Binding LogLevel, Mode=TwoWay}" />
+
+        <TextBlock
+            Grid.Column="0"
+            Grid.Row="2"
+            Margin="5">
+            Minimize to the notification area instead of the taskbar
+        </TextBlock>
+        <CheckBox
+            Grid.Column="1"
+            Grid.Row="2"
+            Margin="5"
+            IsChecked="{Binding MinimizeToTray, Mode=TwoWay}" />
 
     </Grid>
 </Window>

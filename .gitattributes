@@ -1,0 +1,12 @@
+* text=auto
+
+*.cs text eol=crlf
+*.csproj text eol=crlf
+*.sln text eol=crlf
+*.xaml text eol=crlf
+*.props text eol=crlf
+*.json text eol=crlf
+*.md text eol=crlf
+
+*.png binary
+*.ico binary

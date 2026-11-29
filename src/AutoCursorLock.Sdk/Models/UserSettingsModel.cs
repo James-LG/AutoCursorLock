@@ -22,6 +22,11 @@ public record UserSettingsModel
     public LogEventLevel LogLevel { get; init; } = LogEventLevel.Information;
 
     /// <summary>
+    /// Gets a value indicating whether minimized windows should be hidden in the notification area.
+    /// </summary>
+    public bool MinimizeToTray { get; init; } = true;
+
+    /// <summary>
     /// Gets the app locks to use.
     /// </summary>
     [JsonRequired]
