@@ -32,7 +32,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly ILogger<MainWindow> logger;
 
     private readonly ApplicationEventSource applicationEventSource;
-    private readonly object activeProcessLock = new();
+    private readonly object activeProcessLock = new ();
 
     private SoundPlayer? toggleSoundPlayer;
     private bool globalLockEnabled = true;
