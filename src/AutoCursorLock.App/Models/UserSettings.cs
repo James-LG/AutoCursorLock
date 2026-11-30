@@ -73,7 +73,7 @@ public class UserSettings : INotifyPropertyChanged
     /// <summary>
     /// Gets or sets a value indicating whether a sound is played when the cursor lock is toggled by the hot key.
     /// </summary>
-    public bool PlaySoundOnToggle { get; set; }
+    public bool PlaySoundOnToggle { get; set; } = true;
 
     /// <summary>
     /// Gets or sets the saved position and size of the main window.

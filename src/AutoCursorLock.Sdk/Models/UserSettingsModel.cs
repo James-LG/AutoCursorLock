@@ -29,7 +29,7 @@ public record UserSettingsModel
     /// <summary>
     /// Gets a value indicating whether a sound is played when the cursor lock is toggled by the hot key.
     /// </summary>
-    public bool PlaySoundOnToggle { get; init; }
+    public bool PlaySoundOnToggle { get; init; } = true;
 
     /// <summary>
     /// Gets the saved position and size of the main window.
