@@ -80,6 +80,11 @@ public class UserSettings : INotifyPropertyChanged
     /// </summary>
     public WindowPlacementModel? MainWindowPlacement { get; set; }
 
+    /// <summary>
+    /// Gets or sets the saved position and size of the app lock settings window.
+    /// </summary>
+    public WindowPlacementModel? AppLockSettingsWindowPlacement { get; set; }
+
     private void NotifyPropertyChanged(string propertyName)
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

@@ -63,7 +63,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         this.mainGrid.DataContext = this;
 
         UserSettings = userSettings;
-        ApplyWindowPlacement();
+        this.RestorePlacement(UserSettings.MainWindowPlacement);
 
         // create a window handle to start monitoring for hotkey presses and application focus changes
         this.windowInteropHelper = new WindowInteropHelper(this);
@@ -219,53 +219,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
-        SaveWindowPlacement();
-    }
-
-    private static bool IsVisibleOnAnyMonitor(WindowPlacementModel placement)
-    {
-        var windowBounds = new Rect(placement.Left, placement.Top, placement.Width, placement.Height);
-        var virtualScreen = new Rect(
-            SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight
-        );
-
-        windowBounds.Intersect(virtualScreen);
-        return !windowBounds.IsEmpty && windowBounds.Width >= 100 && windowBounds.Height >= 50;
-    }
-
-    private void ApplyWindowPlacement()
-    {
-        var placement = UserSettings.MainWindowPlacement;
-        if (placement is null || !IsVisibleOnAnyMonitor(placement))
+        if (this.CapturePlacement() is { } placement)
         {
-            return;
+            UserSettings.MainWindowPlacement = placement;
         }
-
-        Left = placement.Left;
-        Top = placement.Top;
-        Width = placement.Width;
-        Height = placement.Height;
-
-        if (placement.IsMaximized)
-        {
-            WindowState = WindowState.Maximized;
-        }
-    }
-
-    private void SaveWindowPlacement()
-    {
-        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-
-        // Left/Top are NaN if the window was never shown, and NaN cannot be serialized.
-        if (!double.IsFinite(bounds.Left) || !double.IsFinite(bounds.Top) || !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height))
-        {
-            return;
-        }
-
-        UserSettings.MainWindowPlacement = new WindowPlacementModel(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized);
     }
 
     private void HandleHotkey()
@@ -482,7 +439,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var button = (Button)sender;
         var processItem = (ProcessListItem)button.DataContext;
 
-        var appLockSettingsWindow = new AppLockSettingsWindow(processItem);
+        var appLockSettingsWindow = new AppLockSettingsWindow(processItem, UserSettings);
         appLockSettingsWindow.ShowDialog();
     }
 

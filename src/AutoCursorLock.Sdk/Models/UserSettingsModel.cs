@@ -37,6 +37,11 @@ public record UserSettingsModel
     public WindowPlacementModel? MainWindowPlacement { get; init; }
 
     /// <summary>
+    /// Gets the saved position and size of the app lock settings window.
+    /// </summary>
+    public WindowPlacementModel? AppLockSettingsWindowPlacement { get; init; }
+
+    /// <summary>
     /// Gets the app locks to use.
     /// </summary>
     [JsonRequired]

@@ -50,6 +50,7 @@ public static class UserSettingsExtensions
             MinimizeToTray = userSettingsModel.MinimizeToTray,
             PlaySoundOnToggle = userSettingsModel.PlaySoundOnToggle,
             MainWindowPlacement = userSettingsModel.MainWindowPlacement,
+            AppLockSettingsWindowPlacement = userSettingsModel.AppLockSettingsWindowPlacement,
         };
 
         return new ConversionResult<UserSettings>(userSettings, failures);
@@ -70,6 +71,7 @@ public static class UserSettingsExtensions
             MinimizeToTray = userSettings.MinimizeToTray,
             PlaySoundOnToggle = userSettings.PlaySoundOnToggle,
             MainWindowPlacement = userSettings.MainWindowPlacement,
+            AppLockSettingsWindowPlacement = userSettings.AppLockSettingsWindowPlacement,
         };
     }
 }
