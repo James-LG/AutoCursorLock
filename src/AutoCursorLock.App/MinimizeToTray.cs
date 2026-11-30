@@ -130,7 +130,7 @@ namespace AutoCursorLock
             UpdateTrayState(showBalloon: false);
 
             // ShowInTaskbar changes recreate the HWND; use the new handle and activate synchronously while the tray click still grants foreground rights.
-            var handle = new WindowInteropHelper(this.window).Handle;
+            var handle = new WindowInteropHelper(this.window).EnsureHandle();
             NativeMethods.ShowWindow(handle, SwRestore);
             NativeMethods.SetForegroundWindow(handle);
             this.window.Activate();
