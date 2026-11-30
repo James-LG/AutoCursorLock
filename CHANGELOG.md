@@ -1,5 +1,13 @@
 # Changelog
 
+### [2.3.1](https://www.github.com/James-LG/AutoCursorLock/compare/v2.3.0...v2.3.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* bring window to foreground when restoring from tray ([5bdbf23](https://www.github.com/James-LG/AutoCursorLock/commit/5bdbf2373dc9fa62f5b0d745432cca2889805b3b))
+* ensure window handle exists before restoring from tray ([2071549](https://www.github.com/James-LG/AutoCursorLock/commit/2071549df8b5cbd1bcb4d0292237e03d6cdb2d0d))
+
 ## [2.3.0](https://www.github.com/James-LG/AutoCursorLock/compare/v2.2.1...v2.3.0) (2026-11-29)
 
 
