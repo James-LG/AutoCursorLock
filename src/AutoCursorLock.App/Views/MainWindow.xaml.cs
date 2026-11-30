@@ -8,6 +8,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
+using System.Media;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
@@ -33,6 +34,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly ApplicationEventSource applicationEventSource;
     private readonly object activeProcessLock = new();
 
+    private SoundPlayer? toggleSoundPlayer;
     private bool globalLockEnabled = true;
     private bool applicationLockEnabled = false;
     private ProcessListItem? activeProcess;
@@ -61,6 +63,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         this.mainGrid.DataContext = this;
 
         UserSettings = userSettings;
+        ApplyWindowPlacement();
 
         // create a window handle to start monitoring for hotkey presses and application focus changes
         this.windowInteropHelper = new WindowInteropHelper(this);
@@ -209,13 +212,98 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         await this.saveUserSettingsOperation.InvokeAsync(userSettingsModel);
     }
 
+    /// <summary>
+    /// Event for when the window is closing.
+    /// </summary>
+    /// <param name="e">Event args.</param>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        SaveWindowPlacement();
+    }
+
+    private static bool IsVisibleOnAnyMonitor(WindowPlacementModel placement)
+    {
+        var windowBounds = new Rect(placement.Left, placement.Top, placement.Width, placement.Height);
+        var virtualScreen = new Rect(
+            SystemParameters.VirtualScreenLeft,
+            SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth,
+            SystemParameters.VirtualScreenHeight
+        );
+
+        windowBounds.Intersect(virtualScreen);
+        return !windowBounds.IsEmpty && windowBounds.Width >= 100 && windowBounds.Height >= 50;
+    }
+
+    private void ApplyWindowPlacement()
+    {
+        var placement = UserSettings.MainWindowPlacement;
+        if (placement is null || !IsVisibleOnAnyMonitor(placement))
+        {
+            return;
+        }
+
+        Left = placement.Left;
+        Top = placement.Top;
+        Width = placement.Width;
+        Height = placement.Height;
+
+        if (placement.IsMaximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    private void SaveWindowPlacement()
+    {
+        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+
+        // Left/Top are NaN if the window was never shown, and NaN cannot be serialized.
+        if (!double.IsFinite(bounds.Left) || !double.IsFinite(bounds.Top) || !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height))
+        {
+            return;
+        }
+
+        UserSettings.MainWindowPlacement = new WindowPlacementModel(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized);
+    }
+
     private void HandleHotkey()
     {
         this.logger.LogDebug("Hotkey pressed");
 
         GlobalLockEnabled = !GlobalLockEnabled;
+        PlayToggleSound();
 
         this.applicationEventSource?.Update();
+    }
+
+    private void PlayToggleSound()
+    {
+        if (!UserSettings.PlaySoundOnToggle)
+        {
+            return;
+        }
+
+        var soundPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", "Windows Ding.wav");
+
+        try
+        {
+            if (System.IO.File.Exists(soundPath))
+            {
+                this.toggleSoundPlayer?.Dispose();
+                this.toggleSoundPlayer = new SoundPlayer(soundPath);
+                this.toggleSoundPlayer.Play();
+            }
+            else
+            {
+                SystemSounds.Asterisk.Play();
+            }
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or UriFormatException)
+        {
+            this.logger.LogWarning(ex, "Failed to play toggle sound: {SoundPath}", soundPath);
+        }
     }
 
     private void OnApplicationChanged(object? sender, ApplicationEventArgs e)

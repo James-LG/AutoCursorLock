@@ -15,6 +15,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <TextBlock
@@ -55,6 +56,18 @@
             Grid.Row="2"
             Margin="5"
             IsChecked="{Binding MinimizeToTray, Mode=TwoWay}" />
+
+        <TextBlock
+            Grid.Column="0"
+            Grid.Row="3"
+            Margin="5">
+            Play a sound when the lock is toggled by the hotkey
+        </TextBlock>
+        <CheckBox
+            Grid.Column="1"
+            Grid.Row="3"
+            Margin="5"
+            IsChecked="{Binding PlaySoundOnToggle, Mode=TwoWay}" />
 
     </Grid>
 </Window>

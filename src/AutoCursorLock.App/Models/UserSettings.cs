@@ -7,6 +7,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using AutoCursorLock.Native;
+using AutoCursorLock.Sdk.Models;
 using Serilog.Core;
 using Serilog.Events;
 
@@ -68,6 +69,16 @@ public class UserSettings : INotifyPropertyChanged
     /// Gets or sets a value indicating whether minimized windows are hidden in the notification area.
     /// </summary>
     public bool MinimizeToTray { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a sound is played when the cursor lock is toggled by the hot key.
+    /// </summary>
+    public bool PlaySoundOnToggle { get; set; }
+
+    /// <summary>
+    /// Gets or sets the saved position and size of the main window.
+    /// </summary>
+    public WindowPlacementModel? MainWindowPlacement { get; set; }
 
     private void NotifyPropertyChanged(string propertyName)
     {

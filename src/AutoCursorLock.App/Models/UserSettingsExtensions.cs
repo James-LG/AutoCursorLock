@@ -48,6 +48,8 @@ public static class UserSettingsExtensions
         )
         {
             MinimizeToTray = userSettingsModel.MinimizeToTray,
+            PlaySoundOnToggle = userSettingsModel.PlaySoundOnToggle,
+            MainWindowPlacement = userSettingsModel.MainWindowPlacement,
         };
 
         return new ConversionResult<UserSettings>(userSettings, failures);
@@ -66,6 +68,8 @@ public static class UserSettingsExtensions
             AppLocks = userSettings.EnabledProcesses.Select(p => p.ToModel()).ToArray(),
             LogLevel = userSettings.LoggingSwitch.MinimumLevel,
             MinimizeToTray = userSettings.MinimizeToTray,
+            PlaySoundOnToggle = userSettings.PlaySoundOnToggle,
+            MainWindowPlacement = userSettings.MainWindowPlacement,
         };
     }
 }
