@@ -9,13 +9,16 @@ namespace AutoCursorLock
     using System.Reflection;
     using System.Windows;
     using System.Windows.Forms;
+    using System.Windows.Interop;
     using AutoCursorLock.App.Models;
+    using AutoCursorLock.Native;
 
     /// <summary>
     /// Class implementing support for "minimize to tray" functionality.
     /// </summary>
     public class MinimizeToTray
     {
+        private const int SwRestore = 9;
         private readonly Window window;
         private readonly UserSettings userSettings;
         private NotifyIcon? notifyIcon;
@@ -125,6 +128,11 @@ namespace AutoCursorLock
             }
 
             UpdateTrayState(showBalloon: false);
+
+            // ShowInTaskbar changes recreate the HWND; use the new handle and activate synchronously while the tray click still grants foreground rights.
+            var handle = new WindowInteropHelper(this.window).EnsureHandle();
+            NativeMethods.ShowWindow(handle, SwRestore);
+            NativeMethods.SetForegroundWindow(handle);
             this.window.Activate();
         }
     }
