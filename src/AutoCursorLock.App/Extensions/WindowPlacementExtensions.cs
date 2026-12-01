@@ -4,6 +4,7 @@
 namespace AutoCursorLock.App.Extensions;
 
 using System.Windows;
+using System.Windows.Media;
 using AutoCursorLock.Sdk.Models;
 
 /// <summary>
@@ -18,7 +19,7 @@ public static class WindowPlacementExtensions
     /// <param name="placement">The saved placement, if any.</param>
     public static void RestorePlacement(this Window window, WindowPlacementModel? placement)
     {
-        if (placement is null || !IsVisibleOnAnyMonitor(placement))
+        if (placement is null || !IsVisibleOnAnyMonitor(window, placement))
         {
             return;
         }
@@ -32,7 +33,8 @@ public static class WindowPlacementExtensions
 
         if (placement.IsMaximized)
         {
-            window.WindowState = WindowState.Maximized;
+            // Maximizing before the window handle exists maximizes on the primary monitor instead of the saved one.
+            window.SourceInitialized += (_, _) => window.WindowState = WindowState.Maximized;
         }
     }
 
@@ -40,8 +42,9 @@ public static class WindowPlacementExtensions
     /// Captures a window's current position and size.
     /// </summary>
     /// <param name="window">The window to capture.</param>
+    /// <param name="wasMaximizedBeforeMinimize">Whether the window was maximized before it was minimized.</param>
     /// <returns>The placement, or null if the window has no valid bounds (for example it was never shown).</returns>
-    public static WindowPlacementModel? CapturePlacement(this Window window)
+    public static WindowPlacementModel? CapturePlacement(this Window window, bool wasMaximizedBeforeMinimize = false)
     {
         var bounds = window.WindowState == WindowState.Normal
             ? new Rect(window.Left, window.Top, window.Width, window.Height)
@@ -53,19 +56,31 @@ public static class WindowPlacementExtensions
             return null;
         }
 
-        return new WindowPlacementModel(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized);
+        // When closed while minimized, keep the maximized state the window had before it was minimized.
+        var isMaximized = window.WindowState == WindowState.Maximized || (window.WindowState == WindowState.Minimized && wasMaximizedBeforeMinimize);
+
+        return new WindowPlacementModel(bounds.Left, bounds.Top, bounds.Width, bounds.Height, isMaximized);
     }
 
-    private static bool IsVisibleOnAnyMonitor(WindowPlacementModel placement)
+    private static bool IsVisibleOnAnyMonitor(Window window, WindowPlacementModel placement)
     {
         var windowBounds = new Rect(placement.Left, placement.Top, placement.Width, placement.Height);
-        var virtualScreen = new Rect(
-            SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight);
 
-        windowBounds.Intersect(virtualScreen);
-        return !windowBounds.IsEmpty && windowBounds.Width >= 100 && windowBounds.Height >= 50;
+        // Screen.WorkingArea is in physical pixels; window bounds are in device-independent units.
+        var dpi = VisualTreeHelper.GetDpi(window);
+
+        // Check each real monitor's work area, not the virtual screen, so gaps between monitors don't count as visible.
+        foreach (var screen in System.Windows.Forms.Screen.AllScreens)
+        {
+            var workArea = screen.WorkingArea;
+            var visibleBounds = Rect.Intersect(windowBounds, new Rect(workArea.Left / dpi.DpiScaleX, workArea.Top / dpi.DpiScaleY, workArea.Width / dpi.DpiScaleX, workArea.Height / dpi.DpiScaleY));
+
+            if (!visibleBounds.IsEmpty && visibleBounds.Width >= 100 && visibleBounds.Height >= 50)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

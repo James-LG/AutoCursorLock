@@ -35,6 +35,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly object activeProcessLock = new ();
 
     private SoundPlayer? toggleSoundPlayer;
+    private bool wasMaximizedBeforeMinimize;
     private bool globalLockEnabled = true;
     private bool applicationLockEnabled = false;
     private ProcessListItem? activeProcess;
@@ -64,6 +65,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         UserSettings = userSettings;
         this.RestorePlacement(UserSettings.MainWindowPlacement);
+
+        // Seed from the saved setting because the maximize is deferred until the window handle exists.
+        this.wasMaximizedBeforeMinimize = UserSettings.MainWindowPlacement?.IsMaximized ?? false;
 
         // create a window handle to start monitoring for hotkey presses and application focus changes
         this.windowInteropHelper = new WindowInteropHelper(this);
@@ -219,9 +223,28 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
-        if (this.CapturePlacement() is { } placement)
+        if (this.CapturePlacement(this.wasMaximizedBeforeMinimize) is { } placement)
         {
             UserSettings.MainWindowPlacement = placement;
+        }
+
+        // Release the sound player's unmanaged resources.
+        this.toggleSoundPlayer?.Dispose();
+        this.toggleSoundPlayer = null;
+    }
+
+    /// <summary>
+    /// Event for when the window state changes.
+    /// </summary>
+    /// <param name="e">Event args.</param>
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+
+        // Track the last non-minimized state so closing while minimized remembers whether it was maximized.
+        if (WindowState != WindowState.Minimized)
+        {
+            this.wasMaximizedBeforeMinimize = WindowState == WindowState.Maximized;
         }
     }
 
