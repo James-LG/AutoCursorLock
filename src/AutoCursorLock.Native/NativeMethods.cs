@@ -5,6 +5,7 @@ namespace AutoCursorLock.Native;
 
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 
 /// <summary>
 /// Exposes Windows API functions as well as defining some Windows constants.
@@ -22,7 +23,18 @@ public static class NativeMethods
     public const int MONITOR_DEFAULTTOPRIMERTY = 0x00000001;
     public const int MONITOR_DEFAULTTONEAREST = 0x00000002;
 
+    public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    public const int ERROR_INSUFFICIENT_BUFFER = 122;
+    public const ushort VT_LPWSTR = 31;
+
+    // Windows-defined key of the System.AppUserModel.ID window property (propkey.h); it identifies the app a window belongs to.
+    public static readonly PropertyKey PKEY_AppUserModel_ID = new (new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
+
     public delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+
+    public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    public delegate int PackageNameGetter(IntPtr hProcess, ref uint length, StringBuilder? name);
 
     public enum GetWindowLongIndex : int
     {
@@ -71,6 +83,28 @@ public static class NativeMethods
         SM_CYFIXEDFRAME = 8,
     }
 
+    // Windows-defined interface id of IPropertyStore (IID_IPropertyStore in propsys.h); COM looks the interface up by it.
+    [ComImport]
+    [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IPropertyStore
+    {
+        [PreserveSig]
+        int GetCount(out uint propertyCount);
+
+        [PreserveSig]
+        int GetAt(uint propertyIndex, out PropertyKey key);
+
+        [PreserveSig]
+        int GetValue(ref PropertyKey key, out PropVariant value);
+
+        [PreserveSig]
+        int SetValue(ref PropertyKey key, ref PropVariant value);
+
+        [PreserveSig]
+        int Commit();
+    }
+
     [DllImport("user32.dll")]
     public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
 
@@ -99,6 +133,36 @@ public static class NativeMethods
     public static extern bool GetWindowRect(IntPtr hWnd, out NativeRectangle rect);
 
     [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetPackageFullName(IntPtr hProcess, ref uint packageFullNameLength, StringBuilder? packageFullName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetPackageFamilyName(IntPtr hProcess, ref uint packageFamilyNameLength, StringBuilder? packageFamilyName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetPackagePathByFullName(string packageFullName, ref uint pathLength, StringBuilder? path);
+
+    [DllImport("shell32.dll")]
+    public static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, out IPropertyStore propertyStore);
+
+    [DllImport("ole32.dll")]
+    public static extern int PropVariantClear(ref PropVariant pvar);
+
+    [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
@@ -118,6 +182,30 @@ public static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern bool GetMonitorInfo(IntPtr hMonitor, [In, Out]NativeMonitorInfo lpmi);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PropertyKey
+    {
+        public Guid FormatId;
+        public uint PropertyId;
+
+        public PropertyKey(Guid formatId, uint propertyId)
+        {
+            this.FormatId = formatId;
+            this.PropertyId = propertyId;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PropVariant
+    {
+        public ushort ValueType;
+        public ushort Reserved1;
+        public ushort Reserved2;
+        public ushort Reserved3;
+        public IntPtr Value;
+        public IntPtr Value2;
+    }
 
     public struct NativeRectangle
     {

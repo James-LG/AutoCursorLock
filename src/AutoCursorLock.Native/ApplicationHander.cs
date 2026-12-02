@@ -3,11 +3,59 @@
 
 namespace AutoCursorLock.Native;
 
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
 /// <summary>
 /// Handles application specific tasks.
 /// </summary>
 public static class ApplicationHandler
 {
+    /// <summary>
+    /// Window class of the frame that hosts a UWP app.
+    /// </summary>
+    private const string FrameWindowClassName = "ApplicationFrameWindow";
+
+    /// <summary>
+    /// Window class of a UWP app's content window.
+    /// </summary>
+    private const string CoreWindowClassName = "Windows.UI.Core.CoreWindow";
+
+    /// <summary>
+    /// The Windows directory with a trailing separator; packages built into Windows are installed under it.
+    /// </summary>
+    private static readonly string WindowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
+
+    /// <summary>
+    /// Gets the process that owns a window's content, resolving UWP frame windows to the hosted app.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <param name="processId">The id of the process that owns the window.</param>
+    /// <returns>The process; the caller must dispose it.</returns>
+    /// <exception cref="ArgumentException">If the process is not running.</exception>
+    public static Process GetContentProcess(IntPtr window, uint processId)
+    {
+        if (GetClassName(window) == FrameWindowClassName)
+        {
+            processId = GetHostedProcessId(window, processId);
+        }
+
+        return Process.GetProcessById((int)processId);
+    }
+
+    /// <summary>
+    /// Gets whether a process is a user app: it has a main window or is a Microsoft Store app, and is not built into Windows.
+    /// </summary>
+    /// <param name="processId">The process id.</param>
+    /// <param name="hasMainWindow">Whether the process has a main window.</param>
+    /// <returns>Whether the process is a user app.</returns>
+    public static bool IsUserApp(uint processId, bool hasMainWindow)
+    {
+        var packageFullName = GetPackageName(processId, NativeMethods.GetPackageFullName);
+        return packageFullName is null ? hasMainWindow : !IsWindowsPackage(packageFullName);
+    }
+
     /// <summary>
     /// Gets the size in pixel of a window's border.
     /// </summary>
@@ -81,5 +129,178 @@ public static class ApplicationHandler
         NativeMethods.GetMonitorInfo(monitor, monitorInfo);
 
         return BorderDimensionsExtensions.FromNative(monitorInfo.Monitor);
+    }
+
+    /// <summary>
+    /// Gets the id of the app process hosted by a UWP frame window.
+    /// </summary>
+    /// <param name="frameWindow">The frame window handle.</param>
+    /// <param name="frameProcessId">The id of the process that owns the frame.</param>
+    /// <returns>The hosted process id, or <paramref name="frameProcessId"/> if not found.</returns>
+    private static uint GetHostedProcessId(IntPtr frameWindow, uint frameProcessId)
+    {
+        var coreWindowProcessId = GetCoreWindowProcessId(frameWindow);
+        if (coreWindowProcessId != 0)
+        {
+            return coreWindowProcessId;
+        }
+
+        // The content window is not always parented to the frame, but the frame's
+        // app user model id ("<package family name>!<app id>") still identifies the app.
+        var packageFamilyName = GetAppUserModelId(frameWindow)?.Split('!', 2)[0];
+        return string.IsNullOrEmpty(packageFamilyName)
+            ? frameProcessId
+            : FindPackageProcessId(packageFamilyName) ?? frameProcessId;
+    }
+
+    /// <summary>
+    /// Gets the id of the process that owns the UWP content window inside a frame window.
+    /// </summary>
+    /// <param name="frameWindow">The frame window handle.</param>
+    /// <returns>The process id, or 0 if the frame has no content window.</returns>
+    private static uint GetCoreWindowProcessId(IntPtr frameWindow)
+    {
+        uint processId = 0;
+        NativeMethods.EnumChildWindows(
+            frameWindow,
+            (childWindow, lParam) =>
+            {
+                if (GetClassName(childWindow) != CoreWindowClassName)
+                {
+                    return true;
+                }
+
+                _ = NativeMethods.GetWindowThreadProcessId(childWindow, out processId);
+                return false;
+            },
+            IntPtr.Zero);
+
+        return processId;
+    }
+
+    /// <summary>
+    /// Finds a running process that belongs to a package.
+    /// </summary>
+    /// <param name="packageFamilyName">The package family name.</param>
+    /// <returns>The process id, or <see langword="null"/> if none is running.</returns>
+    private static uint? FindPackageProcessId(string packageFamilyName)
+    {
+        var processes = Process.GetProcesses();
+        try
+        {
+            foreach (var process in processes)
+            {
+                var processId = (uint)process.Id;
+                if (string.Equals(GetPackageName(processId, NativeMethods.GetPackageFamilyName), packageFamilyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return processId;
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            foreach (var process in processes)
+            {
+                process.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the app user model id of a window.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <returns>The app user model id, or <see langword="null"/> if the window has none.</returns>
+    private static string? GetAppUserModelId(IntPtr window)
+    {
+        var propertyStoreId = typeof(NativeMethods.IPropertyStore).GUID;
+        if (NativeMethods.SHGetPropertyStoreForWindow(window, ref propertyStoreId, out var propertyStore) != 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var propertyKey = NativeMethods.PKEY_AppUserModel_ID;
+            if (propertyStore.GetValue(ref propertyKey, out var propertyValue) != 0)
+            {
+                return null;
+            }
+
+            try
+            {
+                return propertyValue.ValueType == NativeMethods.VT_LPWSTR ? Marshal.PtrToStringUni(propertyValue.Value) : null;
+            }
+            finally
+            {
+                NativeMethods.PropVariantClear(ref propertyValue);
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(propertyStore);
+        }
+    }
+
+    /// <summary>
+    /// Gets a package name of a process using the given Windows function.
+    /// </summary>
+    /// <param name="processId">The process id.</param>
+    /// <param name="getPackageName">Gets the package full name or family name.</param>
+    /// <returns>The package name, or <see langword="null"/> if the process is not packaged or cannot be opened.</returns>
+    private static string? GetPackageName(uint processId, NativeMethods.PackageNameGetter getPackageName)
+    {
+        var processHandle = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+        if (processHandle == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            uint nameLength = 0;
+            if (getPackageName(processHandle, ref nameLength, null) != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
+            {
+                return null;
+            }
+
+            var packageName = new StringBuilder((int)nameLength);
+            return getPackageName(processHandle, ref nameLength, packageName) == 0 ? packageName.ToString() : null;
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(processHandle);
+        }
+    }
+
+    /// <summary>
+    /// Gets whether a package is built into Windows, judged by whether it is installed under the Windows directory.
+    /// </summary>
+    /// <param name="packageFullName">The package full name.</param>
+    /// <returns>Whether the package is built into Windows.</returns>
+    private static bool IsWindowsPackage(string packageFullName)
+    {
+        uint pathLength = 0;
+        if (NativeMethods.GetPackagePathByFullName(packageFullName, ref pathLength, null) != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
+        {
+            return false;
+        }
+
+        var packagePath = new StringBuilder((int)pathLength);
+        return NativeMethods.GetPackagePathByFullName(packageFullName, ref pathLength, packagePath) == 0
+            && packagePath.ToString().StartsWith(WindowsDirectory, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Gets the class name of a window.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <returns>The class name, or an empty string if it cannot be retrieved.</returns>
+    private static string GetClassName(IntPtr window)
+    {
+        var className = new StringBuilder(256);
+        return NativeMethods.GetClassName(window, className, className.Capacity) > 0 ? className.ToString() : string.Empty;
     }
 }
