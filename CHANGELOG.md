@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.4.0](https://www.github.com/James-LG/AutoCursorLock/compare/v2.3.1...v2.4.0) (2026-12-02)
+
+
+### Features
+
+* add optional toggle sound and remember main window position ([46ebfc1](https://www.github.com/James-LG/AutoCursorLock/commit/46ebfc1ef647d69bd6431b5fcf4e4b0f799f3d7a))
+* play different sounds for locking and unlocking ([4769e60](https://www.github.com/James-LG/AutoCursorLock/commit/4769e60f0f6b64b8414d9aae37660f0310dcb8b7))
+* remember app lock settings window position ([d8ad281](https://www.github.com/James-LG/AutoCursorLock/commit/d8ad281cfc3c99323068aecdab83be20eaf59d46))
+
+
+### Bug Fixes
+
+* address Copilot review feedback on window placement and sound player ([5d0f638](https://www.github.com/James-LG/AutoCursorLock/commit/5d0f6385043b831615da9c8947e3425dc99435ab))
+* keep maximized state when restoring from tray and closing dialogs ([583a23a](https://www.github.com/James-LG/AutoCursorLock/commit/583a23a4e3447a8406b632779fe603f429128f6b))
+* re-check the cursor lock after an app gains focus ([43880b4](https://www.github.com/James-LG/AutoCursorLock/commit/43880b42e2a722198478a0dfa89b5be4cb8138a4))
+* use the Speech On/Off sounds for the lock toggle ([ce42901](https://www.github.com/James-LG/AutoCursorLock/commit/ce4290123cba345cb07e959340512b03a0660ad7))
+
 ### [2.3.1](https://www.github.com/James-LG/AutoCursorLock/compare/v2.3.0...v2.3.1) (2026-11-30)
 
 
