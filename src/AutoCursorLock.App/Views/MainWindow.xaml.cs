@@ -297,6 +297,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         var listedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var processes = Process.GetProcesses();
+
         foreach (var p in processes)
         {
             if (listedNames.Contains(p.ProcessName) || !ApplicationHandler.IsUserApp((uint)p.Id, p.MainWindowHandle != IntPtr.Zero))
@@ -342,6 +343,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (this.selectedKey != Key.None)
         {
             var modifierKeys = new ModifierKey[2];
+
             if (this.cmbModifierKey.SelectedValue != null)
             {
                 modifierKeys[0] = (ModifierKey)this.cmbModifierKey.SelectedValue;

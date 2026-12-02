@@ -140,6 +140,7 @@ public static class ApplicationHandler
     private static uint GetHostedProcessId(IntPtr frameWindow, uint frameProcessId)
     {
         var coreWindowProcessId = GetCoreWindowProcessId(frameWindow);
+
         if (coreWindowProcessId != 0)
         {
             return coreWindowProcessId;
@@ -159,20 +160,20 @@ public static class ApplicationHandler
     private static uint GetCoreWindowProcessId(IntPtr frameWindow)
     {
         uint processId = 0;
-        NativeMethods.EnumChildWindows(
-            frameWindow,
-            (childWindow, lParam) =>
+
+        // Stops at the first CoreWindow child and records the process that owns it.
+        bool FindCoreWindow(IntPtr childWindow, IntPtr lParam)
+        {
+            if (GetClassName(childWindow) != CoreWindowClassName)
             {
-                if (GetClassName(childWindow) != CoreWindowClassName)
-                {
-                    return true;
-                }
+                return true; // keep looking
+            }
 
-                _ = NativeMethods.GetWindowThreadProcessId(childWindow, out processId);
-                return false;
-            },
-            IntPtr.Zero);
+            _ = NativeMethods.GetWindowThreadProcessId(childWindow, out processId);
+            return false; // found it, stop enumerating
+        }
 
+        NativeMethods.EnumChildWindows(frameWindow, FindCoreWindow, IntPtr.Zero);
         return processId;
     }
 
@@ -189,6 +190,7 @@ public static class ApplicationHandler
             foreach (var process in processes)
             {
                 var processId = (uint)process.Id;
+
                 if (string.Equals(GetPackageName(processId, NativeMethods.GetPackageFamilyName), packageFamilyName, StringComparison.OrdinalIgnoreCase))
                 {
                     return processId;
@@ -214,6 +216,7 @@ public static class ApplicationHandler
     private static string? GetAppUserModelId(IntPtr window)
     {
         var propertyStoreId = typeof(NativeMethods.IPropertyStore).GUID;
+
         if (NativeMethods.SHGetPropertyStoreForWindow(window, ref propertyStoreId, out var propertyStore) != 0)
         {
             return null;
@@ -222,6 +225,7 @@ public static class ApplicationHandler
         try
         {
             var propertyKey = NativeMethods.PKEY_AppUserModel_ID;
+
             if (propertyStore.GetValue(ref propertyKey, out var propertyValue) != 0)
             {
                 return null;
@@ -264,6 +268,7 @@ public static class ApplicationHandler
         try
         {
             uint nameLength = 0;
+
             if (getPackageName(processHandle, ref nameLength, null) != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
             {
                 return null;
@@ -286,6 +291,7 @@ public static class ApplicationHandler
     private static bool IsWindowsPackage(string packageFullName)
     {
         uint pathLength = 0;
+
         if (NativeMethods.GetPackagePathByFullName(packageFullName, ref pathLength, null) != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
         {
             return false;
