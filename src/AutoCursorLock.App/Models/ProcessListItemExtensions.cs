@@ -50,9 +50,7 @@ internal static class ProcessListItemExtensions
         else if (appLockSettings.Path is not null && File.Exists(appLockSettings.Path))
         {
             using var icon = System.Drawing.Icon.ExtractAssociatedIcon(appLockSettings.Path);
-            bitmapIcon = icon is null
-                ? null
-                : Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            bitmapIcon = icon is null ? null : Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
         }
         else
         {
@@ -106,9 +104,8 @@ internal static class ProcessListItemExtensions
                     continue;
                 }
 
-                var logo = XDocument.Load(manifestPath).Descendants()
-                    .Select(element => element.Attribute("Square44x44Logo")?.Value)
-                    .FirstOrDefault(value => value is not null);
+                var logo = XDocument.Load(manifestPath).Descendants().Select(element => element.Attribute("Square44x44Logo")?.Value).FirstOrDefault(value => value is not null);
+
                 if (logo is null)
                 {
                     return null;
