@@ -148,9 +148,7 @@ public static class ApplicationHandler
         // The content window is not always parented to the frame, but the frame's
         // app user model id ("<package family name>!<app id>") still identifies the app.
         var packageFamilyName = GetAppUserModelId(frameWindow)?.Split('!', 2)[0];
-        return string.IsNullOrEmpty(packageFamilyName)
-            ? frameProcessId
-            : FindPackageProcessId(packageFamilyName) ?? frameProcessId;
+        return string.IsNullOrEmpty(packageFamilyName) ? frameProcessId : FindPackageProcessId(packageFamilyName) ?? frameProcessId;
     }
 
     /// <summary>
@@ -240,7 +238,11 @@ public static class ApplicationHandler
         }
         finally
         {
-            Marshal.ReleaseComObject(propertyStore);
+            // the guard tells the platform analyzer this COM call only runs on Windows
+            if (OperatingSystem.IsWindows())
+            {
+                Marshal.ReleaseComObject(propertyStore);
+            }
         }
     }
 
@@ -253,6 +255,7 @@ public static class ApplicationHandler
     private static string? GetPackageName(uint processId, NativeMethods.PackageNameGetter getPackageName)
     {
         var processHandle = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+
         if (processHandle == IntPtr.Zero)
         {
             return null;
@@ -289,8 +292,7 @@ public static class ApplicationHandler
         }
 
         var packagePath = new StringBuilder((int)pathLength);
-        return NativeMethods.GetPackagePathByFullName(packageFullName, ref pathLength, packagePath) == 0
-            && packagePath.ToString().StartsWith(WindowsDirectory, StringComparison.OrdinalIgnoreCase);
+        return NativeMethods.GetPackagePathByFullName(packageFullName, ref pathLength, packagePath) == 0 && packagePath.ToString().StartsWith(WindowsDirectory, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
