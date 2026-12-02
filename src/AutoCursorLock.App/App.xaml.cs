@@ -58,7 +58,7 @@ public partial class App : Application
         var mainWindowFactory = Services.GetRequiredService<MainWindowFactory>();
         var mainWindow = await mainWindowFactory.CreateAsync();
 
-        this.minimizeToTray = new MinimizeToTray(mainWindow, mainWindow.UserSettings);
+        this.minimizeToTray = new MinimizeToTray(mainWindow, mainWindow.UserSettings, () => mainWindow.RestoreState);
 
         // get arguments
         var minimizeArg = e.Args.FirstOrDefault(arg => arg == "--minimize") is not null;

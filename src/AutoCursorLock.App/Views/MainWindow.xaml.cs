@@ -34,7 +34,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly object activeProcessLock = new ();
 
     private readonly ToggleSoundPlayer toggleSoundPlayer;
-    private bool wasMaximizedBeforeMinimize;
+    private readonly WindowPlacementTracker placementTracker;
+
     private bool globalLockEnabled = true;
     private bool applicationLockEnabled = false;
     private ProcessListItem? activeProcess;
@@ -64,10 +65,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         this.mainGrid.DataContext = this;
 
         UserSettings = userSettings;
-        this.RestorePlacement(UserSettings.MainWindowPlacement);
-
-        // Seed from the saved setting because the maximize is deferred until the window handle exists.
-        this.wasMaximizedBeforeMinimize = UserSettings.MainWindowPlacement?.IsMaximized ?? false;
+        this.placementTracker = new WindowPlacementTracker(this, UserSettings.MainWindowPlacement, placement => UserSettings.MainWindowPlacement = placement);
 
         // create a window handle to start monitoring for hotkey presses and application focus changes
         this.windowInteropHelper = new WindowInteropHelper(this);
@@ -88,6 +86,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     /// Gets the user settings.
     /// </summary>
     public UserSettings UserSettings { get; }
+
+    /// <summary>
+    /// Gets the state to give the window when restoring it from minimized.
+    /// </summary>
+    public WindowState RestoreState => this.placementTracker.RestoreState;
 
     /// <summary>
     /// Gets or sets the selected key.
@@ -215,34 +218,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var userSettingsModel = UserSettings.ToModel();
 
         await this.saveUserSettingsOperation.InvokeAsync(userSettingsModel);
-    }
-
-    /// <summary>
-    /// Event for when the window is closing.
-    /// </summary>
-    /// <param name="e">Event args.</param>
-    protected override void OnClosing(CancelEventArgs e)
-    {
-        base.OnClosing(e);
-        if (this.CapturePlacement(this.wasMaximizedBeforeMinimize) is { } placement)
-        {
-            UserSettings.MainWindowPlacement = placement;
-        }
-    }
-
-    /// <summary>
-    /// Event for when the window state changes.
-    /// </summary>
-    /// <param name="e">Event args.</param>
-    protected override void OnStateChanged(EventArgs e)
-    {
-        base.OnStateChanged(e);
-
-        // Track the last non-minimized state so closing while minimized remembers whether it was maximized.
-        if (WindowState != WindowState.Minimized)
-        {
-            this.wasMaximizedBeforeMinimize = WindowState == WindowState.Maximized;
-        }
     }
 
     private void HandleHotkey()
@@ -435,8 +410,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var button = (Button)sender;
         var processItem = (ProcessListItem)button.DataContext;
 
-        var appLockSettingsWindow = new AppLockSettingsWindow(processItem, UserSettings);
+        var appLockSettingsWindow = new AppLockSettingsWindow(processItem, UserSettings.AppLockSettingsWindowPlacement);
         appLockSettingsWindow.ShowDialog();
+
+        UserSettings.AppLockSettingsWindowPlacement = appLockSettingsWindow.Placement;
     }
 
     private void SettingsItem_Click(object sender, RoutedEventArgs e)
