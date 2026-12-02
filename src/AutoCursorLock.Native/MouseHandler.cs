@@ -10,6 +10,11 @@ using System;
 /// </summary>
 public static class MouseHandler
 {
+    /// <summary>
+    /// Clips the cursor to the given border.
+    /// </summary>
+    /// <param name="border">The area to confine the cursor to.</param>
+    /// <returns>Whether the cursor clipping was a success.</returns>
     public static bool LockCursorToBorder(BorderDimensions border)
     {
         var rect = default(NativeMethods.NativeRectangle);
@@ -18,7 +23,16 @@ public static class MouseHandler
         rect.left = border.Left;
         rect.right = border.Right;
 
-        return NativeMethods.ClipCursor(rect);
+        return NativeMethods.ClipCursor(ref rect);
+    }
+
+    /// <summary>
+    /// Gets the area the cursor is currently confined to.
+    /// </summary>
+    /// <returns>The current cursor clip, or <see langword="null"/> if it could not be retrieved.</returns>
+    public static BorderDimensions? GetCursorClip()
+    {
+        return NativeMethods.GetClipCursor(out var rect) ? rect.FromNative() : null;
     }
 
     /// <summary>
