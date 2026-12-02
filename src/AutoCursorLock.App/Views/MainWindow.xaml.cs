@@ -9,7 +9,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -26,18 +25,13 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 public partial class MainWindow : Window, INotifyPropertyChanged
 {
-    /// <summary>
-    /// How long after an app gains focus to check the cursor lock again, since many games clear it on focus.
-    /// </summary>
-    private const int FocusReapplyDelayMs = 250;
-
     private readonly WindowInteropHelper windowInteropHelper;
     private readonly SaveUserSettingsOperation saveUserSettingsOperation;
     private readonly ILogger<MainWindow> logger;
 
     private readonly ApplicationEventSource applicationEventSource;
+    private readonly CursorLockController cursorLockController;
     private readonly object activeProcessLock = new ();
-    private readonly object cursorLockSync = new ();
 
     private readonly ToggleSoundPlayer toggleSoundPlayer;
     private readonly WindowPlacementTracker placementTracker;
@@ -51,16 +45,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     /// Initializes a new instance of the <see cref="MainWindow"/> class.
     /// </summary>
     /// <param name="applicationEventSource">The application event source.</param>
+    /// <param name="cursorLockController">Locks the cursor to the focused app.</param>
     /// <param name="saveUserSettingsOperation">The save user settings operation.</param>
     /// <param name="userSettings">The user settings.</param>
     /// <param name="logger">The logger.</param>
     public MainWindow(
         ApplicationEventSource applicationEventSource,
+        CursorLockController cursorLockController,
         SaveUserSettingsOperation saveUserSettingsOperation,
         UserSettings userSettings,
         ILogger<MainWindow> logger)
     {
         this.applicationEventSource = applicationEventSource;
+        this.cursorLockController = cursorLockController;
         this.saveUserSettingsOperation = saveUserSettingsOperation;
         this.logger = logger;
         this.toggleSoundPlayer = new ToggleSoundPlayer(logger);
@@ -178,19 +175,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private IntPtr Hwnd => this.windowInteropHelper.Handle;
 
-    private Timer? ReapplyTimer { get; set; }
-
-    /// <summary>
-    /// Gets or sets the border most recently requested for the cursor lock, or <see langword="null"/> if not locked by this app.
-    /// </summary>
-    private BorderDimensions? AppliedLockBorder { get; set; }
-
-    /// <summary>
-    /// Gets or sets the cursor clip Windows reported right after the lock was applied.
-    /// May differ from <see cref="AppliedLockBorder"/> because Windows clamps the clip to the screen.
-    /// </summary>
-    private BorderDimensions? AppliedCursorClip { get; set; }
-
     /// <summary>
     /// Runs when the Window handle is available.
     /// </summary>
@@ -229,14 +213,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             KeyHandler.Unregister(UserSettings.HotKey, Hwnd);
         }
 
-        lock (this.cursorLockSync)
-        {
-            // stop the reapply timer first so a pending tick cannot lock the cursor again
-            ReapplyTimer?.Dispose();
-            ReapplyTimer = null;
-            ReleaseLock();
-        }
-
+        this.cursorLockController.Release();
         this.toggleSoundPlayer.Dispose();
 
         var userSettingsModel = UserSettings.ToModel();
@@ -262,128 +239,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         this.logger.LogDebug("Application changed: {ProcessName}", e.ProcessName);
 
-        ActiveProcess = UserSettings.EnabledProcesses.FirstOrDefault(x => x.Name == e.ProcessName);
+        var activeProcess = UserSettings.EnabledProcesses.FirstOrDefault(x => x.Name == e.ProcessName);
+        ActiveProcess = activeProcess;
 
-        lock (this.cursorLockSync)
-        {
-            // dispose previous timer
-            ReapplyTimer?.Dispose();
-            ReapplyTimer = null;
+        var target = GlobalLockEnabled && activeProcess is not null
+            ? new CursorLockTarget(activeProcess.Name, activeProcess.AppLockType, activeProcess.Margin, activeProcess.ReapplyLockInterval)
+            : null;
 
-            // Many games clear the cursor clip shortly after they gain focus, so always
-            // check the lock again after a short delay, then on every reapply interval if one is set.
-            if (ActiveProcess is not null && GlobalLockEnabled)
-            {
-                var interval = ActiveProcess.ReapplyLockInterval;
-                var dueTime = interval > 0 ? Math.Min(interval, FocusReapplyDelayMs) : FocusReapplyDelayMs;
-                var period = interval > 0 ? interval : Timeout.Infinite;
-
-                Timer? timer = null;
-                timer = new Timer(_ => OnReapplyTimerTick(timer, e.Handle), null, Timeout.Infinite, Timeout.Infinite);
-                ReapplyTimer = timer;
-                timer.Change(dueTime, period);
-            }
-
-            AdjustLock(e.Handle, force: true);
-        }
-    }
-
-    private void OnReapplyTimerTick(Timer? timer, IntPtr hwnd)
-    {
-        lock (this.cursorLockSync)
-        {
-            // ignore ticks from a timer that has since been replaced
-            if (timer is null || !ReferenceEquals(timer, ReapplyTimer))
-            {
-                return;
-            }
-
-            AdjustLock(hwnd, force: false);
-        }
-    }
-
-    /// <summary>
-    /// Locks or unlocks the cursor based on the current state.
-    /// </summary>
-    /// <param name="hwnd">The handle of the focused window.</param>
-    /// <param name="force">
-    /// When <see langword="false"/> the cursor is only re-clipped if the lock is missing or the target area changed,
-    /// since calling ClipCursor repeatedly makes the pointer stutter.
-    /// </param>
-    /// <remarks>Must be called while holding <see cref="cursorLockSync"/>.</remarks>
-    private void AdjustLock(IntPtr hwnd, bool force)
-    {
-        var activeProcess = ActiveProcess;
-        if (GlobalLockEnabled && activeProcess is not null)
-        {
-            BorderDimensions border;
-            try
-            {
-                border = activeProcess.AppLockType switch
-                {
-                    AppLockType.Window => ApplicationHandler.GetApplicationBorders(hwnd),
-                    AppLockType.Monitor => ApplicationHandler.GetMonitorBorders(hwnd),
-                    _ => throw new NotImplementedException("Invalid AppLockType")
-                };
-            }
-            catch (InvalidOperationException ex)
-            {
-                // The window may have closed between the focus change and a timer tick.
-                // Release any existing lock so the cursor is not left clipped to a stale area.
-                this.logger.LogDebug(ex, "Could not get the borders of {ProcessName}", activeProcess.Name);
-                ReleaseLock();
-                return;
-            }
-
-            if (activeProcess.Margin is not null)
-            {
-                border = border.ApplyMargin(activeProcess.Margin);
-            }
-
-            if (!force && border == AppliedLockBorder && MouseHandler.GetCursorClip() == AppliedCursorClip)
-            {
-                // already locked to the right area
-                return;
-            }
-
-            this.logger.LogInformation("Locking cursor to {ProcessName} {AppLockType}", activeProcess.Name, activeProcess.AppLockType);
-
-            if (!MouseHandler.LockCursorToBorder(border))
-            {
-                this.logger.LogError("Lock cursor error code {ErrorCode}", Marshal.GetLastWin32Error());
-                AppliedLockBorder = null;
-                AppliedCursorClip = null;
-            }
-            else
-            {
-                this.logger.LogDebug("Cursor locked");
-                AppliedLockBorder = border;
-                AppliedCursorClip = MouseHandler.GetCursorClip();
-            }
-        }
-        else
-        {
-            ReleaseLock();
-        }
-    }
-
-    /// <summary>
-    /// Unlocks the cursor and forgets the applied lock.
-    /// </summary>
-    /// <remarks>Must be called while holding <see cref="cursorLockSync"/>.</remarks>
-    private void ReleaseLock()
-    {
-        AppliedLockBorder = null;
-        AppliedCursorClip = null;
-
-        if (!MouseHandler.UnlockCursor())
-        {
-            this.logger.LogError("Unlock cursor error code {ErrorCode}", Marshal.GetLastWin32Error());
-        }
-        else
-        {
-            this.logger.LogDebug("Cursor unlocked");
-        }
+        this.cursorLockController.Apply(e.Handle, target);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
