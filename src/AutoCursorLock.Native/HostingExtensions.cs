@@ -18,6 +18,9 @@ public static class HostingExtensions
     public static IServiceCollection UseAutoCursorLockNative(this IServiceCollection services)
     {
         services.AddSingleton<ApplicationEventSource>();
+        services.AddSingleton<ICursorClipper, Win32CursorClipper>();
+        services.AddSingleton<IReapplyScheduler, TimerReapplyScheduler>();
+        services.AddSingleton<CursorLockController>();
 
         return services;
     }

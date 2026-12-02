@@ -9,7 +9,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -31,6 +30,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly ILogger<MainWindow> logger;
 
     private readonly ApplicationEventSource applicationEventSource;
+    private readonly CursorLockController cursorLockController;
     private readonly object activeProcessLock = new ();
 
     private readonly ToggleSoundPlayer toggleSoundPlayer;
@@ -45,16 +45,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     /// Initializes a new instance of the <see cref="MainWindow"/> class.
     /// </summary>
     /// <param name="applicationEventSource">The application event source.</param>
+    /// <param name="cursorLockController">Locks the cursor to the focused app.</param>
     /// <param name="saveUserSettingsOperation">The save user settings operation.</param>
     /// <param name="userSettings">The user settings.</param>
     /// <param name="logger">The logger.</param>
     public MainWindow(
         ApplicationEventSource applicationEventSource,
+        CursorLockController cursorLockController,
         SaveUserSettingsOperation saveUserSettingsOperation,
         UserSettings userSettings,
         ILogger<MainWindow> logger)
     {
         this.applicationEventSource = applicationEventSource;
+        this.cursorLockController = cursorLockController;
         this.saveUserSettingsOperation = saveUserSettingsOperation;
         this.logger = logger;
         this.toggleSoundPlayer = new ToggleSoundPlayer(logger);
@@ -172,8 +175,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private IntPtr Hwnd => this.windowInteropHelper.Handle;
 
-    private Timer? ReapplyTimer { get; set; }
-
     /// <summary>
     /// Runs when the Window handle is available.
     /// </summary>
@@ -212,7 +213,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             KeyHandler.Unregister(UserSettings.HotKey, Hwnd);
         }
 
-        MouseHandler.UnlockCursor();
+        this.cursorLockController.Release();
         this.toggleSoundPlayer.Dispose();
 
         var userSettingsModel = UserSettings.ToModel();
@@ -238,59 +239,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         this.logger.LogDebug("Application changed: {ProcessName}", e.ProcessName);
 
-        ActiveProcess = UserSettings.EnabledProcesses.FirstOrDefault(x => x.Name == e.ProcessName);
+        var activeProcess = UserSettings.EnabledProcesses.FirstOrDefault(x => x.Name == e.ProcessName);
+        ActiveProcess = activeProcess;
 
-        // dispose previous timer
-        ReapplyTimer?.Dispose();
+        var target = GlobalLockEnabled && activeProcess is not null
+            ? new CursorLockTarget(activeProcess.Name, activeProcess.AppLockType, activeProcess.Margin, activeProcess.ReapplyLockInterval)
+            : null;
 
-        // set up new timer if needed
-        if (ActiveProcess is not null && ActiveProcess.ReapplyLockInterval != 0)
-        {
-            ReapplyTimer = new Timer(_ => AdjustLock(e.Handle), null, ActiveProcess.ReapplyLockInterval, ActiveProcess.ReapplyLockInterval);
-        }
-
-        AdjustLock(e.Handle);
-    }
-
-    private void AdjustLock(IntPtr hwnd)
-    {
-        var activeProcess = ActiveProcess;
-        if (GlobalLockEnabled && activeProcess is not null)
-        {
-            this.logger.LogInformation("Locking cursor to {ProcessName} {AppLockType}", activeProcess.Name, activeProcess.AppLockType);
-
-            var border = activeProcess.AppLockType switch
-            {
-                AppLockType.Window => ApplicationHandler.GetApplicationBorders(hwnd),
-                AppLockType.Monitor => ApplicationHandler.GetMonitorBorders(hwnd),
-                _ => throw new NotImplementedException("Invalid AppLockType")
-            };
-
-            if (activeProcess.Margin is not null)
-            {
-                border = border.ApplyMargin(activeProcess.Margin);
-            }
-
-            if (!MouseHandler.LockCursorToBorder(border))
-            {
-                this.logger.LogError("Lock cursor error code {ErrorCode}", Marshal.GetLastWin32Error());
-            }
-            else
-            {
-                this.logger.LogDebug("Cursor locked");
-            }
-        }
-        else
-        {
-            if (!MouseHandler.UnlockCursor())
-            {
-                this.logger.LogError("Unlock cursor error code {ErrorCode}", Marshal.GetLastWin32Error());
-            }
-            else
-            {
-                this.logger.LogDebug("Cursor unlocked");
-            }
-        }
+        this.cursorLockController.Apply(e.Handle, target);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
