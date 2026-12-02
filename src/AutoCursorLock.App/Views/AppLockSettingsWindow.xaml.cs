@@ -4,7 +4,6 @@
 namespace AutoCursorLock.App.Views;
 
 using System;
-using System.ComponentModel;
 using System.Windows;
 using AutoCursorLock.App.Extensions;
 using AutoCursorLock.App.Models;
@@ -15,21 +14,19 @@ using AutoCursorLock.Sdk.Models;
 /// </summary>
 public partial class AppLockSettingsWindow : Window
 {
-    private readonly UserSettings userSettings;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="AppLockSettingsWindow"/> class.
     /// </summary>
     /// <param name="processListItem">The process to modify settings for.</param>
-    /// <param name="userSettings">The user settings.</param>
-    public AppLockSettingsWindow(ProcessListItem processListItem, UserSettings userSettings)
+    /// <param name="placement">The saved position and size of this window, if any.</param>
+    public AppLockSettingsWindow(ProcessListItem processListItem, WindowPlacementModel? placement)
     {
         AppLockSettings = processListItem;
-        this.userSettings = userSettings;
+        Placement = placement;
         InitializeComponent();
 
         this.mainGrid.DataContext = this;
-        this.RestorePlacement(userSettings.AppLockSettingsWindowPlacement);
+        _ = new WindowPlacementTracker(this, placement, p => Placement = p);
     }
 
     /// <summary>
@@ -43,16 +40,7 @@ public partial class AppLockSettingsWindow : Window
     public AppLockType[] AppLockTypeOptions { get; } = Enum.GetValues<AppLockType>();
 
     /// <summary>
-    /// Saves the window position when it is closing.
+    /// Gets the position and size of this window, updated when it closes.
     /// </summary>
-    /// <param name="e">Event args.</param>
-    protected override void OnClosing(CancelEventArgs e)
-    {
-        base.OnClosing(e);
-
-        if (this.CapturePlacement() is { } placement)
-        {
-            this.userSettings.AppLockSettingsWindowPlacement = placement;
-        }
-    }
+    public WindowPlacementModel? Placement { get; private set; }
 }

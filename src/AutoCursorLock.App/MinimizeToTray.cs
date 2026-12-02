@@ -18,9 +18,11 @@ namespace AutoCursorLock
     /// </summary>
     public class MinimizeToTray
     {
+        private const int SwShowMaximized = 3;
         private const int SwRestore = 9;
         private readonly Window window;
         private readonly UserSettings userSettings;
+        private readonly Func<WindowState> getRestoreState;
         private NotifyIcon? notifyIcon;
         private bool balloonShown;
 
@@ -29,12 +31,14 @@ namespace AutoCursorLock
         /// </summary>
         /// <param name="window">Window instance to attach to.</param>
         /// <param name="userSettings">The user's preferences.</param>
-        public MinimizeToTray(Window window, UserSettings userSettings)
+        /// <param name="getRestoreState">Gets the state to restore the window to, so a maximized window stays maximized.</param>
+        public MinimizeToTray(Window window, UserSettings userSettings, Func<WindowState> getRestoreState)
         {
             Debug.Assert(window != null, "window parameter is null.");
             Debug.Assert(userSettings != null, "userSettings parameter is null.");
             this.window = window;
             this.userSettings = userSettings;
+            this.getRestoreState = getRestoreState;
         }
 
         /// <summary>
@@ -116,8 +120,9 @@ namespace AutoCursorLock
         /// <param name="e">Event arguments.</param>
         private void HandleNotifyIconOrBalloonClicked(object? sender, EventArgs e)
         {
-            // Restore the Window
-            this.window.WindowState = WindowState.Normal;
+            // Restore the Window to how it was before it was minimized
+            var restoreState = this.getRestoreState();
+            this.window.WindowState = restoreState;
 
             // If the program was started with the --minimize argument, the Window has not been shown yet.
             // Show the program and update the tray state one time since the StateChanged event does not fire on show.
@@ -131,7 +136,9 @@ namespace AutoCursorLock
 
             // ShowInTaskbar changes recreate the HWND; use the new handle and activate synchronously while the tray click still grants foreground rights.
             var handle = new WindowInteropHelper(this.window).EnsureHandle();
-            NativeMethods.ShowWindow(handle, SwRestore);
+
+            // SW_RESTORE would un-maximize a maximized window.
+            NativeMethods.ShowWindow(handle, restoreState == WindowState.Maximized ? SwShowMaximized : SwRestore);
             NativeMethods.SetForegroundWindow(handle);
             this.window.Activate();
         }

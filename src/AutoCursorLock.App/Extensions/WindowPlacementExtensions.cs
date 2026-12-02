@@ -1,4 +1,4 @@
-// Copyright (c) James La Novara-Gsell. All Rights Reserved.
+﻿// Copyright (c) James La Novara-Gsell. All Rights Reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 namespace AutoCursorLock.App.Extensions;
@@ -17,11 +17,12 @@ public static class WindowPlacementExtensions
     /// </summary>
     /// <param name="window">The window to restore.</param>
     /// <param name="placement">The saved placement, if any.</param>
-    public static void RestorePlacement(this Window window, WindowPlacementModel? placement)
+    /// <returns>Whether the placement was applied.</returns>
+    public static bool RestorePlacement(this Window window, WindowPlacementModel? placement)
     {
         if (placement is null || !IsVisibleOnAnyMonitor(window, placement))
         {
-            return;
+            return false;
         }
 
         // CenterScreen would override Left/Top.
@@ -36,6 +37,8 @@ public static class WindowPlacementExtensions
             // Maximizing before the window handle exists maximizes on the primary monitor instead of the saved one.
             window.SourceInitialized += (_, _) => window.WindowState = WindowState.Maximized;
         }
+
+        return true;
     }
 
     /// <summary>
