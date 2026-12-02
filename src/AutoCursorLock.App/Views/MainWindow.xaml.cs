@@ -8,7 +8,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
-using System.Media;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
@@ -34,7 +33,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly ApplicationEventSource applicationEventSource;
     private readonly object activeProcessLock = new ();
 
-    private SoundPlayer? toggleSoundPlayer;
+    private readonly ToggleSoundPlayer toggleSoundPlayer;
     private bool wasMaximizedBeforeMinimize;
     private bool globalLockEnabled = true;
     private bool applicationLockEnabled = false;
@@ -57,6 +56,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         this.applicationEventSource = applicationEventSource;
         this.saveUserSettingsOperation = saveUserSettingsOperation;
         this.logger = logger;
+        this.toggleSoundPlayer = new ToggleSoundPlayer(logger);
         InitializeComponent();
 
         NotifyPropertyChanged(nameof(UserSettings));
@@ -210,6 +210,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
 
         MouseHandler.UnlockCursor();
+        this.toggleSoundPlayer.Dispose();
 
         var userSettingsModel = UserSettings.ToModel();
 
@@ -227,10 +228,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             UserSettings.MainWindowPlacement = placement;
         }
-
-        // Release the sound player's unmanaged resources.
-        this.toggleSoundPlayer?.Dispose();
-        this.toggleSoundPlayer = null;
     }
 
     /// <summary>
@@ -253,37 +250,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         this.logger.LogDebug("Hotkey pressed");
 
         GlobalLockEnabled = !GlobalLockEnabled;
-        PlayToggleSound();
+
+        if (UserSettings.PlaySoundOnToggle)
+        {
+            this.toggleSoundPlayer.Play(GlobalLockEnabled);
+        }
 
         this.applicationEventSource?.Update();
-    }
-
-    private void PlayToggleSound()
-    {
-        if (!UserSettings.PlaySoundOnToggle)
-        {
-            return;
-        }
-
-        var soundPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", "Windows Ding.wav");
-
-        try
-        {
-            if (System.IO.File.Exists(soundPath))
-            {
-                this.toggleSoundPlayer?.Dispose();
-                this.toggleSoundPlayer = new SoundPlayer(soundPath);
-                this.toggleSoundPlayer.Play();
-            }
-            else
-            {
-                SystemSounds.Asterisk.Play();
-            }
-        }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or UriFormatException)
-        {
-            this.logger.LogWarning(ex, "Failed to play toggle sound: {SoundPath}", soundPath);
-        }
     }
 
     private void OnApplicationChanged(object? sender, ApplicationEventArgs e)
