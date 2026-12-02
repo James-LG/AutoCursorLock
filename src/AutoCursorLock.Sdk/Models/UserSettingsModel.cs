@@ -27,6 +27,21 @@ public record UserSettingsModel
     public bool MinimizeToTray { get; init; } = true;
 
     /// <summary>
+    /// Gets a value indicating whether a sound is played when the cursor lock is toggled by the hot key.
+    /// </summary>
+    public bool PlaySoundOnToggle { get; init; } = true;
+
+    /// <summary>
+    /// Gets the saved position and size of the main window.
+    /// </summary>
+    public WindowPlacementModel? MainWindowPlacement { get; init; }
+
+    /// <summary>
+    /// Gets the saved position and size of the app lock settings window.
+    /// </summary>
+    public WindowPlacementModel? AppLockSettingsWindowPlacement { get; init; }
+
+    /// <summary>
     /// Gets the app locks to use.
     /// </summary>
     [JsonRequired]

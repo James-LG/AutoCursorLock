@@ -65,6 +65,15 @@ public partial class GeneralSettingsWindow : Window
     /// </summary>
     public LogEventLevel[] LogEventLevels => Enum.GetValues<LogEventLevel>();
 
+    /// <summary>
+    /// Gets or sets a value indicating whether a Windows sound is played when the cursor lock is toggled by the hot key.
+    /// </summary>
+    public bool PlaySoundOnToggle
+    {
+        get => this.userSettings.PlaySoundOnToggle;
+        set => this.userSettings.PlaySoundOnToggle = value;
+    }
+
     private void StartWithWindowsCheckBox_Checked(object sender, RoutedEventArgs e)
     {
         if (System.IO.File.Exists(this.shortcutPath))
