@@ -17,9 +17,9 @@ public sealed class ToggleSoundPlayer : IDisposable
 
     private readonly ILogger logger;
 
-    // Rising and falling tones. Most system sounds map to the same file in the default Windows scheme, so they cannot tell the two states apart.
-    private readonly SoundPlayer enabledSound = new (Path.Combine(MediaFolder, "Windows Hardware Insert.wav"));
-    private readonly SoundPlayer disabledSound = new (Path.Combine(MediaFolder, "Windows Hardware Remove.wav"));
+    // Windows' own rising and falling on/off pair. Most system sounds map to the same file in the default Windows scheme, so they cannot tell the two states apart.
+    private readonly SoundPlayer enabledSound = new (Path.Combine(MediaFolder, "Speech On.wav"));
+    private readonly SoundPlayer disabledSound = new (Path.Combine(MediaFolder, "Speech Off.wav"));
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ToggleSoundPlayer"/> class.
