@@ -34,8 +34,6 @@ public static class NativeMethods
 
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
-    public delegate int PackageNameGetter(IntPtr hProcess, ref uint length, StringBuilder? name);
-
     public enum GetWindowLongIndex : int
     {
         GWL_WNDPROC = -4,

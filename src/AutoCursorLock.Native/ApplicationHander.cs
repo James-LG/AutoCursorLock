@@ -28,6 +28,23 @@ public static class ApplicationHandler
     private static readonly string WindowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
 
     /// <summary>
+    /// A Win32 package function that takes a process handle and fills a string buffer.
+    /// </summary>
+    /// <param name="processHandle">The process handle.</param>
+    /// <param name="length">The buffer length in characters, updated with the required length.</param>
+    /// <param name="buffer">The buffer, or <see langword="null"/> to query the length.</param>
+    /// <returns>A Win32 error code.</returns>
+    private delegate int PackageStringGetter(IntPtr processHandle, ref uint length, StringBuilder? buffer);
+
+    /// <summary>
+    /// A Win32 function that fills a string buffer, called once for the length and once for the value.
+    /// </summary>
+    /// <param name="length">The buffer length in characters, updated with the required length.</param>
+    /// <param name="buffer">The buffer, or <see langword="null"/> to query the length.</param>
+    /// <returns>A Win32 error code.</returns>
+    private delegate int NativeStringGetter(ref uint length, StringBuilder? buffer);
+
+    /// <summary>
     /// Gets the process that owns a window's content, resolving UWP frame windows to the hosted app.
     /// </summary>
     /// <param name="window">The window handle.</param>
@@ -36,6 +53,7 @@ public static class ApplicationHandler
     /// <exception cref="ArgumentException">If the process is not running.</exception>
     public static Process GetContentProcess(IntPtr window, uint processId)
     {
+        // UWP apps are focused through a frame owned by ApplicationFrameHost or explorer, not the app itself.
         if (GetClassName(window) == FrameWindowClassName)
         {
             processId = GetHostedProcessId(window, processId);
@@ -52,6 +70,7 @@ public static class ApplicationHandler
     /// <returns>Whether the process is a user app.</returns>
     public static bool IsUserApp(uint processId, bool hasMainWindow)
     {
+        // Store apps often have no main window, so list any packaged process unless Windows itself ships it.
         var packageFullName = GetPackageName(processId, NativeMethods.GetPackageFullName);
         return packageFullName is null ? hasMainWindow : !IsWindowsPackage(packageFullName);
     }
@@ -139,9 +158,9 @@ public static class ApplicationHandler
     /// <returns>The hosted process id, or <paramref name="frameProcessId"/> if not found.</returns>
     private static uint GetHostedProcessId(IntPtr frameWindow, uint frameProcessId)
     {
+        // Usually the app's content window is a child of its frame.
         var coreWindowProcessId = GetCoreWindowProcessId(frameWindow);
-
-        if (coreWindowProcessId != 0)
+        if (coreWindowProcessId is not 0)
         {
             return coreWindowProcessId;
         }
@@ -189,6 +208,7 @@ public static class ApplicationHandler
         {
             foreach (var process in processes)
             {
+                // Every process of a UWP app shares its package family name.
                 var processId = (uint)process.Id;
 
                 if (string.Equals(GetPackageName(processId, NativeMethods.GetPackageFamilyName), packageFamilyName, StringComparison.OrdinalIgnoreCase))
@@ -215,6 +235,7 @@ public static class ApplicationHandler
     /// <returns>The app user model id, or <see langword="null"/> if the window has none.</returns>
     private static string? GetAppUserModelId(IntPtr window)
     {
+        // The taskbar reads the same property to group a window under its app.
         var propertyStoreId = typeof(NativeMethods.IPropertyStore).GUID;
 
         if (NativeMethods.SHGetPropertyStoreForWindow(window, ref propertyStoreId, out var propertyStore) != 0)
@@ -256,8 +277,9 @@ public static class ApplicationHandler
     /// <param name="processId">The process id.</param>
     /// <param name="getPackageName">Gets the package full name or family name.</param>
     /// <returns>The package name, or <see langword="null"/> if the process is not packaged or cannot be opened.</returns>
-    private static string? GetPackageName(uint processId, NativeMethods.PackageNameGetter getPackageName)
+    private static string? GetPackageName(uint processId, PackageStringGetter getPackageName)
     {
+        // Limited access is enough for package queries and works on most processes without elevation.
         var processHandle = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
 
         if (processHandle == IntPtr.Zero)
@@ -267,15 +289,7 @@ public static class ApplicationHandler
 
         try
         {
-            uint nameLength = 0;
-
-            if (getPackageName(processHandle, ref nameLength, null) != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
-            {
-                return null;
-            }
-
-            var packageName = new StringBuilder((int)nameLength);
-            return getPackageName(processHandle, ref nameLength, packageName) == 0 ? packageName.ToString() : null;
+            return GetNativeString((ref uint length, StringBuilder? buffer) => getPackageName(processHandle, ref length, buffer));
         }
         finally
         {
@@ -290,15 +304,26 @@ public static class ApplicationHandler
     /// <returns>Whether the package is built into Windows.</returns>
     private static bool IsWindowsPackage(string packageFullName)
     {
-        uint pathLength = 0;
+        // Built-in packages such as TextInputHost live in C:\Windows\SystemApps; Store apps live in WindowsApps.
+        var packagePath = GetNativeString((ref uint length, StringBuilder? buffer) => NativeMethods.GetPackagePathByFullName(packageFullName, ref length, buffer));
+        return packagePath?.StartsWith(WindowsDirectory, StringComparison.OrdinalIgnoreCase) ?? false;
+    }
 
-        if (NativeMethods.GetPackagePathByFullName(packageFullName, ref pathLength, null) != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
+    /// <summary>
+    /// Calls a Win32 string function twice: first for the required length, then to fill the buffer.
+    /// </summary>
+    /// <param name="getString">The Win32 string function.</param>
+    /// <returns>The string, or <see langword="null"/> if the call fails.</returns>
+    private static string? GetNativeString(NativeStringGetter getString)
+    {
+        uint length = 0;
+        if (getString(ref length, null) != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
         {
-            return false;
+            return null;
         }
 
-        var packagePath = new StringBuilder((int)pathLength);
-        return NativeMethods.GetPackagePathByFullName(packageFullName, ref pathLength, packagePath) == 0 && packagePath.ToString().StartsWith(WindowsDirectory, StringComparison.OrdinalIgnoreCase);
+        var buffer = new StringBuilder((int)length);
+        return getString(ref length, buffer) == 0 ? buffer.ToString() : null;
     }
 
     /// <summary>
