@@ -23,8 +23,19 @@ public static class NativeMethods
     public const int MONITOR_DEFAULTTOPRIMERTY = 0x00000001;
     public const int MONITOR_DEFAULTTONEAREST = 0x00000002;
 
+    /// <summary>
+    /// Process access right for querying limited information, such as package names, without elevation.
+    /// </summary>
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    /// <summary>
+    /// Win32 error returned when a buffer is too small; string functions return it with the required length.
+    /// </summary>
     public const int ERROR_INSUFFICIENT_BUFFER = 122;
+
+    /// <summary>
+    /// PROPVARIANT type for a null-terminated Unicode string.
+    /// </summary>
     public const ushort VT_LPWSTR = 31;
 
     // Key of the System.AppUserModel.ID property, defined by Windows in propkey.h as a format GUID plus property id 5.
