@@ -27,7 +27,10 @@ public static class NativeMethods
     public const int ERROR_INSUFFICIENT_BUFFER = 122;
     public const ushort VT_LPWSTR = 31;
 
-    // Windows-defined key of the System.AppUserModel.ID window property (propkey.h); it identifies the app a window belongs to.
+    // Key of the System.AppUserModel.ID property, defined by Windows in propkey.h as a format GUID plus property id 5.
+    // Windows sets this app ID on every Store app's frame window as "<package family name>!<app id>",
+    // e.g. "GAMELOFTSA.Asphalt8Airborne_0pp20fcewvvtj!App"; the taskbar uses it to group windows by app.
+    // We read it from a focused frame to find the game's process when its content window is not inside the frame.
     public static readonly PropertyKey PKEY_AppUserModel_ID = new (new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
 
     public delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
