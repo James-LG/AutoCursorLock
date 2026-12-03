@@ -95,7 +95,8 @@ public static class NativeMethods
         SM_CYFIXEDFRAME = 8,
     }
 
-    // Windows-defined interface id of IPropertyStore (IID_IPropertyStore in propsys.h); COM looks the interface up by it.
+    // Windows COM interface for reading window properties; used to read a Store app frame's app ID.
+    // The GUID is Windows' fixed id for IPropertyStore (IID_IPropertyStore in propsys.h), same on every PC.
     [ComImport]
     [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
