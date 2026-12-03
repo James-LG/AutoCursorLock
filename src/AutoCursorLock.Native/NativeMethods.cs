@@ -5,6 +5,7 @@ namespace AutoCursorLock.Native;
 
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 
 /// <summary>
 /// Exposes Windows API functions as well as defining some Windows constants.
@@ -22,7 +23,30 @@ public static class NativeMethods
     public const int MONITOR_DEFAULTTOPRIMERTY = 0x00000001;
     public const int MONITOR_DEFAULTTONEAREST = 0x00000002;
 
+    /// <summary>
+    /// Process access right for querying limited information, such as package names, without elevation.
+    /// </summary>
+    public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    /// <summary>
+    /// Win32 error returned when a buffer is too small; string functions return it with the required length.
+    /// </summary>
+    public const int ERROR_INSUFFICIENT_BUFFER = 122;
+
+    /// <summary>
+    /// PROPVARIANT type for a null-terminated Unicode string.
+    /// </summary>
+    public const ushort VT_LPWSTR = 31;
+
+    // Key of the System.AppUserModel.ID property, defined by Windows in propkey.h as a format GUID plus property id 5.
+    // Windows sets this app ID on every Store app's frame window as "<package family name>!<app id>",
+    // e.g. "GAMELOFTSA.Asphalt8Airborne_0pp20fcewvvtj!App"; the taskbar uses it to group windows by app.
+    // We read it from a focused frame to find the game's process when its content window is not inside the frame.
+    public static readonly PropertyKey PKEY_AppUserModel_ID = new (new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
+
     public delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+
+    public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     public enum GetWindowLongIndex : int
     {
@@ -71,6 +95,29 @@ public static class NativeMethods
         SM_CYFIXEDFRAME = 8,
     }
 
+    // Windows COM interface for reading window properties; used to read a Store app frame's app ID.
+    // The GUID is Windows' fixed id for IPropertyStore (IID_IPropertyStore in propsys.h), same on every PC.
+    [ComImport]
+    [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IPropertyStore
+    {
+        [PreserveSig]
+        int GetCount(out uint propertyCount);
+
+        [PreserveSig]
+        int GetAt(uint propertyIndex, out PropertyKey key);
+
+        [PreserveSig]
+        int GetValue(ref PropertyKey key, out PropVariant value);
+
+        [PreserveSig]
+        int SetValue(ref PropertyKey key, ref PropVariant value);
+
+        [PreserveSig]
+        int Commit();
+    }
+
     [DllImport("user32.dll")]
     public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
 
@@ -99,6 +146,36 @@ public static class NativeMethods
     public static extern bool GetWindowRect(IntPtr hWnd, out NativeRectangle rect);
 
     [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetPackageFullName(IntPtr hProcess, ref uint packageFullNameLength, StringBuilder? packageFullName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetPackageFamilyName(IntPtr hProcess, ref uint packageFamilyNameLength, StringBuilder? packageFamilyName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetPackagePathByFullName(string packageFullName, ref uint pathLength, StringBuilder? path);
+
+    [DllImport("shell32.dll")]
+    public static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, out IPropertyStore propertyStore);
+
+    [DllImport("ole32.dll")]
+    public static extern int PropVariantClear(ref PropVariant pvar);
+
+    [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
@@ -118,6 +195,30 @@ public static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern bool GetMonitorInfo(IntPtr hMonitor, [In, Out]NativeMonitorInfo lpmi);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PropertyKey
+    {
+        public Guid FormatId;
+        public uint PropertyId;
+
+        public PropertyKey(Guid formatId, uint propertyId)
+        {
+            this.FormatId = formatId;
+            this.PropertyId = propertyId;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PropVariant
+    {
+        public ushort ValueType;
+        public ushort Reserved1;
+        public ushort Reserved2;
+        public ushort Reserved3;
+        public IntPtr Value;
+        public IntPtr Value2;
+    }
 
     public struct NativeRectangle
     {

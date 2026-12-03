@@ -11,6 +11,8 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Xml;
+using System.Xml.Linq;
 
 /// <summary>
 /// Extensions for <see cref="ProcessListItem"/>.
@@ -40,12 +42,15 @@ internal static class ProcessListItemExtensions
     public static ProcessListItem FromAppLockSettings(AppLockSettingsModel appLockSettings)
     {
         var bitmapIcon = default(BitmapSource?);
-        if (appLockSettings.Path is not null && File.Exists(appLockSettings.Path))
+
+        if (appLockSettings.Path is not null && GetPackageLogoPath(appLockSettings.Path) is { } logoPath)
+        {
+            bitmapIcon = new BitmapImage(new Uri(logoPath));
+        }
+        else if (appLockSettings.Path is not null && File.Exists(appLockSettings.Path))
         {
             using var icon = System.Drawing.Icon.ExtractAssociatedIcon(appLockSettings.Path);
-            bitmapIcon = icon is null
-                ? null
-                : Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            bitmapIcon = icon is null ? null : Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
         }
         else
         {
@@ -79,5 +84,42 @@ internal static class ProcessListItemExtensions
     public static ProcessListItem ToViewModel(AppLockSettingsModel appLockSettingsModel)
     {
         return FromAppLockSettings(appLockSettingsModel);
+    }
+
+    /// <summary>
+    /// Gets the logo of the app package an executable belongs to, since packaged executables often have no icon.
+    /// </summary>
+    /// <param name="executablePath">The executable's path.</param>
+    /// <returns>The logo's path, or <see langword="null"/> if the executable is not packaged or has no logo.</returns>
+    private static string? GetPackageLogoPath(string executablePath)
+    {
+        try
+        {
+            for (var directory = Path.GetDirectoryName(executablePath); directory is not null; directory = Path.GetDirectoryName(directory))
+            {
+                var manifestPath = Path.Combine(directory, "AppxManifest.xml");
+
+                if (!File.Exists(manifestPath))
+                {
+                    continue;
+                }
+
+                var logo = XDocument.Load(manifestPath).Descendants().Select(element => element.Attribute("Square44x44Logo")?.Value).FirstOrDefault(value => value is not null);
+
+                if (logo is null)
+                {
+                    return null;
+                }
+
+                // Packages ship scaled variants such as "Square44x44Logo.scale-200.png" instead of the named file; take the largest.
+                return new DirectoryInfo(Path.Combine(directory, Path.GetDirectoryName(logo) ?? string.Empty)).EnumerateFiles($"{Path.GetFileNameWithoutExtension(logo)}*{Path.GetExtension(logo)}").MaxBy(file => file.Length)?.FullName;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
+        {
+            // fall back to the executable's icon
+        }
+
+        return null;
     }
 }

@@ -4,6 +4,7 @@
 namespace AutoCursorLock.App.Views;
 
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -293,12 +294,22 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
         Processes.Clear();
+
+        var listedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var processes = Process.GetProcesses();
+
         foreach (var p in processes)
         {
+            if (listedNames.Contains(p.ProcessName) || !ApplicationHandler.IsUserApp((uint)p.Id, p.MainWindowHandle != IntPtr.Zero))
+            {
+                continue;
+            }
+
+            listedNames.Add(p.ProcessName);
+
             try
             {
-                if (p.MainWindowHandle != IntPtr.Zero && p.MainModule?.FileName != null)
+                if (p.MainModule?.FileName != null)
                 {
                     var process = ProcessListItemExtensions.FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(p.ProcessName, p.MainModule.FileName));
                     Processes.Add(process);
@@ -332,6 +343,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (this.selectedKey != Key.None)
         {
             var modifierKeys = new ModifierKey[2];
+
             if (this.cmbModifierKey.SelectedValue != null)
             {
                 modifierKeys[0] = (ModifierKey)this.cmbModifierKey.SelectedValue;
