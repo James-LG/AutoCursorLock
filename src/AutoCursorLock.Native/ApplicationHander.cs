@@ -63,16 +63,49 @@ public static class ApplicationHandler
     }
 
     /// <summary>
-    /// Gets whether a process is a user app: it has a main window or is a Microsoft Store app, and is not built into Windows.
+    /// Gets whether a process is a user app: it has a main window and is not built into Windows.
     /// </summary>
     /// <param name="processId">The process id.</param>
     /// <param name="hasMainWindow">Whether the process has a main window.</param>
     /// <returns>Whether the process is a user app.</returns>
     public static bool IsUserApp(uint processId, bool hasMainWindow)
     {
-        // Store apps often have no main window, so list any packaged process unless Windows itself ships it.
+        if (!hasMainWindow)
+        {
+            return false;
+        }
+
         var packageFullName = GetPackageName(processId, NativeMethods.GetPackageFullName);
-        return packageFullName is null ? hasMainWindow : !IsWindowsPackage(packageFullName);
+        return packageFullName is null || !IsWindowsPackage(packageFullName);
+    }
+
+    /// <summary>
+    /// Gets the ids of the Store app processes shown in visible UWP frame windows.
+    /// </summary>
+    /// <returns>The process ids.</returns>
+    public static HashSet<uint> GetFramedAppProcessIds()
+    {
+        var processIds = new HashSet<uint>();
+
+        // Store apps often have no main window of their own; only their frame is a visible top-level window.
+        // Requiring one skips packaged background processes such as WidgetBoard, crashpad_handler or SpotifyLauncher.
+        bool AddFramedApp(IntPtr window, IntPtr lParam)
+        {
+            if (NativeMethods.IsWindowVisible(window) && GetClassName(window) == FrameWindowClassName)
+            {
+                _ = NativeMethods.GetWindowThreadProcessId(window, out var frameProcessId);
+                var hostedProcessId = GetHostedProcessId(window, frameProcessId);
+                if (hostedProcessId != frameProcessId)
+                {
+                    processIds.Add(hostedProcessId);
+                }
+            }
+
+            return true;
+        }
+
+        NativeMethods.EnumWindows(AddFramedApp, IntPtr.Zero);
+        return processIds;
     }
 
     /// <summary>
@@ -197,7 +230,7 @@ public static class ApplicationHandler
     }
 
     /// <summary>
-    /// Finds a running process that belongs to a package.
+    /// Finds the running process of a package, preferring one with a main window.
     /// </summary>
     /// <param name="packageFamilyName">The package family name.</param>
     /// <returns>The process id, or <see langword="null"/> if none is running.</returns>
@@ -206,18 +239,27 @@ public static class ApplicationHandler
         var processes = Process.GetProcesses();
         try
         {
+            uint? firstMatch = null;
             foreach (var process in processes)
             {
-                // Every process of a UWP app shares its package family name.
+                // Every process of a package shares its family name, so prefer the one with a window
+                // (e.g. Spotify over SpotifyLauncher); a UWP game hosted in a frame may have none at all.
                 var processId = (uint)process.Id;
 
-                if (string.Equals(GetPackageName(processId, NativeMethods.GetPackageFamilyName), packageFamilyName, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(GetPackageName(processId, NativeMethods.GetPackageFamilyName), packageFamilyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (process.MainWindowHandle != IntPtr.Zero)
                 {
                     return processId;
                 }
+
+                firstMatch ??= processId;
             }
 
-            return null;
+            return firstMatch;
         }
         finally
         {

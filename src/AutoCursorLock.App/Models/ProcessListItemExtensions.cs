@@ -43,9 +43,9 @@ internal static class ProcessListItemExtensions
     {
         var bitmapIcon = default(BitmapSource?);
 
-        if (appLockSettings.Path is not null && GetPackageLogoPath(appLockSettings.Path) is { } logoPath)
+        if (appLockSettings.Path is not null && GetPackageLogoPath(appLockSettings.Path) is { } logoPath && LoadImage(logoPath) is { } logo)
         {
-            bitmapIcon = new BitmapImage(new Uri(logoPath));
+            bitmapIcon = logo;
         }
         else if (appLockSettings.Path is not null && File.Exists(appLockSettings.Path))
         {
@@ -121,5 +121,31 @@ internal static class ProcessListItemExtensions
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Loads an image fully into memory, so the file is not kept open and can be deleted, such as on uninstall.
+    /// </summary>
+    /// <param name="path">The image's path.</param>
+    /// <returns>The frozen image, or <see langword="null"/> if it is missing or broken.</returns>
+    private static BitmapImage? LoadImage(string path)
+    {
+        try
+        {
+            var image = new BitmapImage();
+
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.UriSource = new Uri(path);
+            image.EndInit();
+            image.Freeze();
+
+            return image;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException)
+        {
+            // fall back to the executable's icon or the default image
+            return null;
+        }
     }
 }

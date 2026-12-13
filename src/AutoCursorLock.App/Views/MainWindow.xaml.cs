@@ -296,37 +296,64 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Processes.Clear();
 
         var listedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var processes = Process.GetProcesses();
+        var framedAppProcessIds = ApplicationHandler.GetFramedAppProcessIds();
+
+        Process[] processes;
+
+        try
+        {
+            processes = Process.GetProcesses();
+        }
+        catch (Exception ex)
+        {
+            this.logger.LogError(ex, "Failed to get the running processes");
+            return;
+        }
 
         foreach (var p in processes)
         {
-            if (listedNames.Contains(p.ProcessName) || !ApplicationHandler.IsUserApp((uint)p.Id, p.MainWindowHandle != IntPtr.Zero))
+            string processName;
+
+            try
             {
+                processName = p.ProcessName;
+
+                var processId = (uint)p.Id;
+
+                if (listedNames.Contains(processName)
+                    || !(framedAppProcessIds.Contains(processId) || ApplicationHandler.IsUserApp(processId, p.MainWindowHandle != IntPtr.Zero)))
+                {
+                    continue;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // the process exited while listing
                 continue;
             }
 
-            listedNames.Add(p.ProcessName);
+            listedNames.Add(processName);
 
             try
             {
                 if (p.MainModule?.FileName != null)
                 {
-                    var process = ProcessListItemExtensions.FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(p.ProcessName, p.MainModule.FileName));
+                    var process = ProcessListItemExtensions.FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(processName, p.MainModule.FileName));
                     Processes.Add(process);
                 }
             }
             catch (Exception ex)
             {
-                this.logger.LogWarning(ex, "Failed to get module info for process: {ProcessName}", p.ProcessName);
+                this.logger.LogWarning(ex, "Failed to get module info for process: {ProcessName}", processName);
 
                 try
                 {
-                    var process = ProcessListItemExtensions.FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(p.ProcessName, path: null));
+                    var process = ProcessListItemExtensions.FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(processName, path: null));
                     Processes.Add(process);
                 }
                 catch (Exception ex2)
                 {
-                    this.logger.LogError(ex2, "Failed to create process list item for process: {ProcessName}", p.ProcessName);
+                    this.logger.LogError(ex2, "Failed to create process list item for process: {ProcessName}", processName);
                 }
             }
         }
