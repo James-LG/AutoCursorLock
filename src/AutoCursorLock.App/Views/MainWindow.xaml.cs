@@ -320,8 +320,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
                 var processId = (uint)p.Id;
 
-                if (listedNames.Contains(processName)
-                    || !(framedAppProcessIds.Contains(processId) || ApplicationHandler.IsUserApp(processId, p.MainWindowHandle != IntPtr.Zero)))
+                if (listedNames.Contains(processName) || !(framedAppProcessIds.Contains(processId) || ApplicationHandler.IsUserApp(processId, p.MainWindowHandle != IntPtr.Zero)))
                 {
                     continue;
                 }
