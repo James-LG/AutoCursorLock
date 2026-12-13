@@ -95,6 +95,7 @@ public static class ApplicationHandler
             {
                 _ = NativeMethods.GetWindowThreadProcessId(window, out var frameProcessId);
                 var hostedProcessId = GetHostedProcessId(window, frameProcessId);
+
                 if (hostedProcessId != frameProcessId)
                 {
                     processIds.Add(hostedProcessId);
@@ -193,6 +194,7 @@ public static class ApplicationHandler
     {
         // Usually the app's content window is a child of its frame.
         var coreWindowProcessId = GetCoreWindowProcessId(frameWindow);
+
         if (coreWindowProcessId is not 0)
         {
             return coreWindowProcessId;
@@ -237,9 +239,11 @@ public static class ApplicationHandler
     private static uint? FindPackageProcessId(string packageFamilyName)
     {
         var processes = Process.GetProcesses();
+
         try
         {
             uint? firstMatch = null;
+
             foreach (var process in processes)
             {
                 // Every process of a package shares its family name, so prefer the one with a window
@@ -359,6 +363,7 @@ public static class ApplicationHandler
     private static string? GetNativeString(NativeStringGetter getString)
     {
         uint length = 0;
+
         if (getString(ref length, null) != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
         {
             return null;
