@@ -20,6 +20,15 @@ public record AppLockSettingsModel(
 )
 {
     /// <summary>
+    /// The reapply interval in milliseconds given to newly added apps.
+    /// </summary>
+    /// <remarks>
+    /// Many games clear or widen the cursor clip while running. A check only re-clips when the cursor
+    /// could leave the locked area, so checking often costs little and lets the lock recover quickly.
+    /// </remarks>
+    public const int DefaultReapplyLockInterval = 100;
+
+    /// <summary>
     /// Creates an <see cref="AppLockSettingsModel"/> from the name and path, using defaults for other properties.
     /// </summary>
     /// <param name="name">The name of the app.</param>
@@ -27,6 +36,6 @@ public record AppLockSettingsModel(
     /// <returns>The model.</returns>
     public static AppLockSettingsModel FromNameAndPath(string name, string? path)
     {
-        return new AppLockSettingsModel(name, path, AppLockType.Window, new AppLockMargin(0, 0, 0, 0), ReapplyLockInterval: default);
+        return new AppLockSettingsModel(name, path, AppLockType.Window, new AppLockMargin(0, 0, 0, 0), DefaultReapplyLockInterval);
     }
 }
