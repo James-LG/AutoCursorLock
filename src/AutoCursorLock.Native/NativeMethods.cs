@@ -146,6 +146,12 @@ public static class NativeMethods
     public static extern bool GetWindowRect(IntPtr hWnd, out NativeRectangle rect);
 
     [DllImport("user32.dll")]
+    public static extern bool GetClientRect(IntPtr hWnd, out NativeRectangle rect);
+
+    [DllImport("user32.dll")]
+    public static extern bool ClientToScreen(IntPtr hWnd, ref NativePoint point);
+
+    [DllImport("user32.dll")]
     public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
     [DllImport("user32.dll")]
@@ -232,6 +238,12 @@ public static class NativeMethods
         public int top;
         public int right;
         public int bottom;
+    }
+
+    public struct NativePoint
+    {
+        public int x;
+        public int y;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]

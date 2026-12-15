@@ -112,63 +112,35 @@ public static class ApplicationHandler
     }
 
     /// <summary>
-    /// Gets the size in pixel of a window's border.
-    /// </summary>
-    /// <param name="window">The handle of the window.</param>
-    /// <returns>Returns the border size in pixel.</returns>
-    public static BorderDimensions GetWindowBorderSizes(IntPtr window)
-    {
-        var windowBorderSizes = default(NativeMethods.NativeRectangle);
-
-        var styles = NativeMethods.GetWindowLong(window, NativeMethods.GetWindowLongIndex.GWL_STYLE);
-
-        // Window has title-bar
-        if (styles.HasFlag(NativeMethods.WindowStyles.WS_CAPTION))
-        {
-            windowBorderSizes.top += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYCAPTION);
-        }
-
-        // Window has re-sizable borders
-        if (styles.HasFlag(NativeMethods.WindowStyles.WS_THICKFRAME))
-        {
-            windowBorderSizes.left += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CXSIZEFRAME);
-            windowBorderSizes.right += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CXSIZEFRAME);
-            windowBorderSizes.top += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYSIZEFRAME);
-            windowBorderSizes.bottom += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYSIZEFRAME);
-        }
-        else if (styles.HasFlag(NativeMethods.WindowStyles.WS_BORDER) || styles.HasFlag(NativeMethods.WindowStyles.WS_CAPTION))
-        {
-            // Window has normal borders
-            windowBorderSizes.left += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CXFIXEDFRAME);
-            windowBorderSizes.right += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CXFIXEDFRAME);
-            windowBorderSizes.top += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYFIXEDFRAME);
-            windowBorderSizes.bottom += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYFIXEDFRAME);
-        }
-
-        return new BorderDimensions(windowBorderSizes.top, windowBorderSizes.bottom, windowBorderSizes.left, windowBorderSizes.right);
-    }
-
-    /// <summary>
-    /// Gets the border dimensions of the application.
+    /// Gets the screen area of a window's content, without its title bar or borders.
     /// </summary>
     /// <param name="window">The window handle.</param>
-    /// <returns>The border dimensions of the window.</returns>
-    /// <exception cref="InvalidOperationException">If the native methods could not get the window's rectangle.</exception>
+    /// <returns>The border dimensions of the window's content.</returns>
+    /// <exception cref="InvalidOperationException">If the window's content area could not be read or is empty, such as when it is minimized.</exception>
     public static BorderDimensions GetApplicationBorders(IntPtr window)
     {
-        if (NativeMethods.GetWindowRect(window, out var rect))
+        // A UWP frame draws the app's title bar inside its own client area; the app's content window sits below it.
+        if (GetClassName(window) == FrameWindowClassName && FindCoreWindow(window) is var coreWindow && coreWindow != IntPtr.Zero)
         {
-            var border = ApplicationHandler.GetWindowBorderSizes(window);
-
-            rect.top += border.Top;
-            rect.bottom -= border.Bottom;
-            rect.left += border.Left;
-            rect.right -= border.Right;
-
-            return new BorderDimensions(rect.top, rect.bottom, rect.left, rect.right);
+            window = coreWindow;
         }
 
-        throw new InvalidOperationException("Failed to get window rect.");
+        // The client area excludes the title bar and the resize borders, including the invisible
+        // resize area Windows 10 and later add outside the visible frame, which estimating the
+        // borders from system metrics leaves partly inside the lock.
+        var topLeft = default(NativeMethods.NativePoint);
+
+        if (!NativeMethods.GetClientRect(window, out var client) || !NativeMethods.ClientToScreen(window, ref topLeft))
+        {
+            throw new InvalidOperationException("Failed to get the window's client area.");
+        }
+
+        if (client.right <= 0 || client.bottom <= 0)
+        {
+            throw new InvalidOperationException("The window's client area is empty.");
+        }
+
+        return new BorderDimensions(topLeft.y, topLeft.y + client.bottom, topLeft.x, topLeft.x + client.right);
     }
 
     /// <summary>
@@ -221,22 +193,40 @@ public static class ApplicationHandler
     /// <returns>The process id, or 0 if the frame has no content window.</returns>
     private static uint GetCoreWindowProcessId(IntPtr frameWindow)
     {
-        uint processId = 0;
+        var coreWindow = FindCoreWindow(frameWindow);
 
-        // Stops at the first CoreWindow child and records the process that owns it.
-        bool FindCoreWindow(IntPtr childWindow, IntPtr lParam)
+        if (coreWindow == IntPtr.Zero)
+        {
+            return 0;
+        }
+
+        _ = NativeMethods.GetWindowThreadProcessId(coreWindow, out var processId);
+        return processId;
+    }
+
+    /// <summary>
+    /// Finds the UWP content window inside a frame window.
+    /// </summary>
+    /// <param name="frameWindow">The frame window handle.</param>
+    /// <returns>The content window handle, or <see cref="IntPtr.Zero"/> if the frame has none.</returns>
+    private static IntPtr FindCoreWindow(IntPtr frameWindow)
+    {
+        var coreWindow = IntPtr.Zero;
+
+        // Stops at the first CoreWindow child.
+        bool IsCoreWindow(IntPtr childWindow, IntPtr lParam)
         {
             if (GetClassName(childWindow) != CoreWindowClassName)
             {
                 return true; // keep looking
             }
 
-            _ = NativeMethods.GetWindowThreadProcessId(childWindow, out processId);
+            coreWindow = childWindow;
             return false; // found it, stop enumerating
         }
 
-        NativeMethods.EnumChildWindows(frameWindow, FindCoreWindow, IntPtr.Zero);
-        return processId;
+        NativeMethods.EnumChildWindows(frameWindow, IsCoreWindow, IntPtr.Zero);
+        return coreWindow;
     }
 
     /// <summary>
