@@ -25,6 +25,11 @@ public static class ApplicationHandler
     private const string CoreWindowClassName = "Windows.UI.Core.CoreWindow";
 
     /// <summary>
+    /// The longest path Windows allows, in characters, including the terminating null.
+    /// </summary>
+    private const int MaxPathLength = 32768;
+
+    /// <summary>
     /// The Windows directory with a trailing separator; packages built into Windows are installed under it.
     /// </summary>
     private static readonly string WindowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
@@ -346,9 +351,25 @@ public static class ApplicationHandler
     {
         return QueryProcess(processId, processHandle =>
         {
-            var buffer = new StringBuilder(1024);
-            var length = (uint)buffer.Capacity;
-            return NativeMethods.QueryFullProcessImageName(processHandle, 0, buffer, ref length) ? buffer.ToString() : null;
+            // The function does not report the size it needs, so grow the buffer until the path fits,
+            // up to the longest path Windows allows.
+            for (var capacity = 1024; capacity <= MaxPathLength; capacity *= 2)
+            {
+                var buffer = new StringBuilder(capacity);
+                var length = (uint)buffer.Capacity;
+
+                if (NativeMethods.QueryFullProcessImageName(processHandle, 0, buffer, ref length))
+                {
+                    return buffer.ToString();
+                }
+
+                if (Marshal.GetLastWin32Error() != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
+                {
+                    return null;
+                }
+            }
+
+            return null;
         });
     }
 
