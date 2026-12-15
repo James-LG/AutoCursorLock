@@ -72,9 +72,9 @@ public class ApplicationEventSource
 
         try
         {
-            using Process p = Process.GetProcessById((int)processId);
+            using Process p = ApplicationHandler.GetContentProcess(hwnd, processId);
 
-            ApplicationChanged?.Invoke(this, new ApplicationEventArgs(hwnd, processId, p.ProcessName));
+            ApplicationChanged?.Invoke(this, new ApplicationEventArgs(hwnd, (uint)p.Id, p.ProcessName));
         }
         catch (InvalidOperationException)
         {

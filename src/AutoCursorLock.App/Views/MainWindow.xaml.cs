@@ -4,6 +4,7 @@
 namespace AutoCursorLock.App.Views;
 
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -293,29 +294,65 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
         Processes.Clear();
-        var processes = Process.GetProcesses();
+
+        var listedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var framedAppProcessIds = ApplicationHandler.GetFramedAppProcessIds();
+
+        Process[] processes;
+
+        try
+        {
+            processes = Process.GetProcesses();
+        }
+        catch (Exception ex)
+        {
+            this.logger.LogError(ex, "Failed to get the running processes");
+            return;
+        }
+
         foreach (var p in processes)
         {
+            string processName;
+
             try
             {
-                if (p.MainWindowHandle != IntPtr.Zero && p.MainModule?.FileName != null)
+                processName = p.ProcessName;
+
+                var processId = (uint)p.Id;
+
+                if (listedNames.Contains(processName) || !(framedAppProcessIds.Contains(processId) || ApplicationHandler.IsUserApp(processId, p.MainWindowHandle != IntPtr.Zero)))
                 {
-                    var process = ProcessListItemExtensions.FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(p.ProcessName, p.MainModule.FileName));
+                    continue;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // the process exited while listing
+                continue;
+            }
+
+            listedNames.Add(processName);
+
+            try
+            {
+                if (p.MainModule?.FileName != null)
+                {
+                    var process = ProcessListItemExtensions.FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(processName, p.MainModule.FileName));
                     Processes.Add(process);
                 }
             }
             catch (Exception ex)
             {
-                this.logger.LogWarning(ex, "Failed to get module info for process: {ProcessName}", p.ProcessName);
+                this.logger.LogWarning(ex, "Failed to get module info for process: {ProcessName}", processName);
 
                 try
                 {
-                    var process = ProcessListItemExtensions.FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(p.ProcessName, path: null));
+                    var process = ProcessListItemExtensions.FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(processName, path: null));
                     Processes.Add(process);
                 }
                 catch (Exception ex2)
                 {
-                    this.logger.LogError(ex2, "Failed to create process list item for process: {ProcessName}", p.ProcessName);
+                    this.logger.LogError(ex2, "Failed to create process list item for process: {ProcessName}", processName);
                 }
             }
         }
@@ -332,6 +369,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (this.selectedKey != Key.None)
         {
             var modifierKeys = new ModifierKey[2];
+
             if (this.cmbModifierKey.SelectedValue != null)
             {
                 modifierKeys[0] = (ModifierKey)this.cmbModifierKey.SelectedValue;
