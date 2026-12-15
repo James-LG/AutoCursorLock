@@ -6,6 +6,8 @@ namespace AutoCursorLock.Native;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Xml;
+using System.Xml.Linq;
 
 /// <summary>
 /// Handles application specific tasks.
@@ -202,8 +204,14 @@ public static class ApplicationHandler
 
         // The content window is not always parented to the frame, but the frame's
         // app user model id ("<package family name>!<app id>") still identifies the app.
-        var packageFamilyName = GetAppUserModelId(frameWindow)?.Split('!', 2)[0];
-        return string.IsNullOrEmpty(packageFamilyName) ? frameProcessId : FindPackageProcessId(packageFamilyName) ?? frameProcessId;
+        var appUserModelId = GetAppUserModelId(frameWindow)?.Split('!', 2);
+
+        if (appUserModelId is null || appUserModelId.Length != 2 || appUserModelId[0].Length == 0)
+        {
+            return frameProcessId;
+        }
+
+        return FindPackageProcessId(appUserModelId[0], appUserModelId[1]) ?? frameProcessId;
     }
 
     /// <summary>
@@ -232,22 +240,25 @@ public static class ApplicationHandler
     }
 
     /// <summary>
-    /// Finds the running process of a package, preferring one with a main window.
+    /// Finds the running process of an app in a package.
     /// </summary>
     /// <param name="packageFamilyName">The package family name.</param>
+    /// <param name="appId">The app's id within the package, from its app user model id.</param>
     /// <returns>The process id, or <see langword="null"/> if none is running.</returns>
-    private static uint? FindPackageProcessId(string packageFamilyName)
+    private static uint? FindPackageProcessId(string packageFamilyName, string appId)
     {
         var processes = Process.GetProcesses();
 
         try
         {
+            var appExecutablePath = default(string?);
+            uint? windowMatch = null;
             uint? firstMatch = null;
 
             foreach (var process in processes)
             {
-                // Every process of a package shares its family name, so prefer the one with a window
-                // (e.g. Spotify over SpotifyLauncher); a UWP game hosted in a frame may have none at all.
+                // Every process of a package shares its family name, including helpers such as
+                // backgroundTaskHost and RuntimeBroker, so match the app's own executable first.
                 var processId = (uint)process.Id;
 
                 if (!string.Equals(GetPackageName(processId, NativeMethods.GetPackageFamilyName), packageFamilyName, StringComparison.OrdinalIgnoreCase))
@@ -255,15 +266,23 @@ public static class ApplicationHandler
                     continue;
                 }
 
-                if (process.MainWindowHandle != IntPtr.Zero)
+                appExecutablePath ??= GetAppExecutablePath(processId, appId);
+
+                if (appExecutablePath is not null && string.Equals(GetProcessImagePath(processId), appExecutablePath, StringComparison.OrdinalIgnoreCase))
                 {
                     return processId;
+                }
+
+                // A suspended app may have no window, so these are only fallbacks.
+                if (windowMatch is null && process.MainWindowHandle != IntPtr.Zero)
+                {
+                    windowMatch = processId;
                 }
 
                 firstMatch ??= processId;
             }
 
-            return firstMatch;
+            return windowMatch ?? firstMatch;
         }
         finally
         {
@@ -325,7 +344,72 @@ public static class ApplicationHandler
     /// <returns>The package name, or <see langword="null"/> if the process is not packaged or cannot be opened.</returns>
     private static string? GetPackageName(uint processId, PackageStringGetter getPackageName)
     {
-        // Limited access is enough for package queries and works on most processes without elevation.
+        return QueryProcess(processId, processHandle => GetNativeString((ref uint length, StringBuilder? buffer) => getPackageName(processHandle, ref length, buffer)));
+    }
+
+    /// <summary>
+    /// Gets the full path of a process's executable.
+    /// </summary>
+    /// <param name="processId">The process id.</param>
+    /// <returns>The path, or <see langword="null"/> if the process cannot be opened.</returns>
+    private static string? GetProcessImagePath(uint processId)
+    {
+        return QueryProcess(processId, processHandle =>
+        {
+            var buffer = new StringBuilder(1024);
+            var length = (uint)buffer.Capacity;
+            return NativeMethods.QueryFullProcessImageName(processHandle, 0, buffer, ref length) ? buffer.ToString() : null;
+        });
+    }
+
+    /// <summary>
+    /// Gets the full path of the executable that an app in a package runs, as declared in the package's manifest.
+    /// </summary>
+    /// <param name="processId">The id of any process of the package.</param>
+    /// <param name="appId">The app's id within the package.</param>
+    /// <returns>The path, or <see langword="null"/> if it cannot be read.</returns>
+    private static string? GetAppExecutablePath(uint processId, string appId)
+    {
+        var packageFullName = GetPackageName(processId, NativeMethods.GetPackageFullName);
+
+        if (packageFullName is null)
+        {
+            return null;
+        }
+
+        var packagePath = GetNativeString((ref uint length, StringBuilder? buffer) => NativeMethods.GetPackagePathByFullName(packageFullName, ref length, buffer));
+
+        if (packagePath is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            // <Application Id="App" Executable="WinStore.App.exe"> in AppxManifest.xml; the path is relative to the package.
+            var executable = XDocument.Load(Path.Combine(packagePath, "AppxManifest.xml"))
+                .Descendants()
+                .Where(element => element.Name.LocalName == "Application" && element.Attribute("Id")?.Value == appId)
+                .Select(element => element.Attribute("Executable")?.Value)
+                .FirstOrDefault();
+
+            return executable is null ? null : Path.GetFullPath(Path.Combine(packagePath, executable));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Opens a process with limited access, runs a query on its handle and closes it.
+    /// </summary>
+    /// <param name="processId">The process id.</param>
+    /// <param name="query">The query to run on the process handle.</param>
+    /// <returns>The query's result, or <see langword="null"/> if the process cannot be opened.</returns>
+    private static string? QueryProcess(uint processId, Func<IntPtr, string?> query)
+    {
+        // Limited access is enough for package and path queries and works on most processes without elevation.
         var processHandle = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
 
         if (processHandle == IntPtr.Zero)
@@ -335,7 +419,7 @@ public static class ApplicationHandler
 
         try
         {
-            return GetNativeString((ref uint length, StringBuilder? buffer) => getPackageName(processHandle, ref length, buffer));
+            return query(processHandle);
         }
         finally
         {
