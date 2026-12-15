@@ -222,12 +222,17 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <Button Content="Add"
                         Click="AddButton_Click"/>
                 <Button Grid.Column="1"
                         Content="Refresh"
                         Click="RefreshButton_Click"/>
+                <Button Grid.Column="2"
+                        Content="Browse..."
+                        ToolTip="Add a game by choosing its .exe file, for games that do not show up in the list"
+                        Click="BrowseButton_Click"/>
             </Grid>
         </Grid>
     </Grid>
