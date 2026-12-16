@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.5.0](https://www.github.com/James-LG/AutoCursorLock/compare/v2.4.0...v2.5.0) (2026-12-16)
+
+
+### Features
+
+* add games by choosing their executable ([40bdfe8](https://www.github.com/James-LG/AutoCursorLock/commit/40bdfe879668f8faffd012476ede154c0860fb4e)), closes [#38](https://www.github.com/James-LG/AutoCursorLock/issues/38)
+* detect and lock Microsoft Store (UWP) apps ([1b5e9f0](https://www.github.com/James-LG/AutoCursorLock/commit/1b5e9f01867a32fff758e2392d4aba1945139576))
+* show package logos for Microsoft Store apps ([df27e6f](https://www.github.com/James-LG/AutoCursorLock/commit/df27e6f5e79495fd8833dc9be7f455e1fd3fac30))
+
+
+### Bug Fixes
+
+* address PR review on Store app listing, process lookup and icon loading ([63ecae0](https://www.github.com/James-LG/AutoCursorLock/commit/63ecae0669fa0b4470f149599a2d582a4fd8e73b))
+* keep the lock after alt-tabbing back into a game ([9a26f46](https://www.github.com/James-LG/AutoCursorLock/commit/9a26f468cb0a6c22dcfbe2d06e7900b2607a06af))
+* lock the cursor to the window's content area ([b87016d](https://www.github.com/James-LG/AutoCursorLock/commit/b87016db994f9e348f65c7b48483977095bc5bc9)), closes [#39](https://www.github.com/James-LG/AutoCursorLock/issues/39)
+* match a Store app's own executable when resolving its frame ([e9294b3](https://www.github.com/James-LG/AutoCursorLock/commit/e9294b3b6603a9e689d1e3b7d46fb24085bbbca0))
+* only re-clip when a game's clip lets the cursor escape ([b8b9e2e](https://www.github.com/James-LG/AutoCursorLock/commit/b8b9e2e7a4beec609e6a231ffc31d8b753abd9bd))
+* read process image paths longer than 1024 characters ([13c4489](https://www.github.com/James-LG/AutoCursorLock/commit/13c44895079500ef57b4d1e44496c4ae85b74ea4))
+
 ## [2.4.0](https://www.github.com/James-LG/AutoCursorLock/compare/v2.3.1...v2.4.0) (2026-12-02)
 
 
