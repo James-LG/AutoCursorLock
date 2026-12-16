@@ -291,6 +291,33 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
+    private void BrowseButton_Click(object sender, RoutedEventArgs e)
+    {
+        // Some games never appear in the process list, for example when anti-cheat hides their window,
+        // so let the user pick the executable directly; locking only needs its process name.
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose a game's executable",
+            Filter = "Programs (*.exe)|*.exe",
+            CheckFileExists = true,
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var processItem = ProcessListItemExtensions.FromPath(dialog.FileName);
+
+        if (UserSettings.EnabledProcesses.Any(x => string.Equals(x.Name, processItem.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            this.logger.LogInformation("{ProcessName} is already in the list", processItem.Name);
+            return;
+        }
+
+        UserSettings.EnabledProcesses.Add(processItem);
+    }
+
     private void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
         Processes.Clear();

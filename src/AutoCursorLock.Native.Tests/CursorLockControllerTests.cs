@@ -99,6 +99,68 @@ public class CursorLockControllerTests
     }
 
     [Fact]
+    public void Check_WhenGameSetsTighterClip_KeepsIt()
+    {
+        // games that capture the mouse clip it to a single pixel inside the window; re-clipping would fight them
+        this.controller.Apply(GameWindow, Target(interval: 10));
+        var gameClip = new BorderDimensions(Top: 400, Bottom: 401, Left: 600, Right: 601);
+        this.clipper.CurrentClip = gameClip;
+
+        for (var i = 0; i < 10; i++)
+        {
+            this.scheduler.Latest.Fire();
+        }
+
+        Assert.Single(this.clipper.ClipCalls);
+        Assert.Equal(gameClip, this.clipper.CurrentClip);
+    }
+
+    [Fact]
+    public void Check_WhenGameClipReachesLockEdges_KeepsIt()
+    {
+        this.controller.Apply(GameWindow, Target(interval: 10));
+        this.clipper.CurrentClip = this.clipper.WindowBorders! with { Left = 300 };
+
+        this.scheduler.Latest.Fire();
+
+        Assert.Single(this.clipper.ClipCalls);
+    }
+
+    [Theory]
+    [InlineData(99, 700, 200, 1000)]
+    [InlineData(100, 701, 200, 1000)]
+    [InlineData(100, 700, 199, 1000)]
+    [InlineData(100, 700, 200, 1001)]
+    [InlineData(-1000, 2000, -1000, 3000)]
+    public void Check_WhenGameClipLetsCursorLeave_LocksAgain(int top, int bottom, int left, int right)
+    {
+        this.controller.Apply(GameWindow, Target(interval: 10));
+        this.clipper.CurrentClip = new BorderDimensions(top, bottom, left, right);
+
+        this.scheduler.Latest.Fire();
+
+        Assert.Equal(2, this.clipper.ClipCalls.Count);
+        Assert.Equal(this.clipper.WindowBorders, this.clipper.CurrentClip);
+    }
+
+    [Fact]
+    public void Check_GameCapturesThenReleasesMouse_OnlyRelocksOnRelease()
+    {
+        // the pattern seen in Deadlock: a one-pixel clip while the camera has the mouse, then no clip in menus
+        this.controller.Apply(GameWindow, Target(interval: 10));
+
+        this.clipper.CurrentClip = new BorderDimensions(Top: 400, Bottom: 401, Left: 600, Right: 601);
+        this.scheduler.Latest.Fire();
+        this.scheduler.Latest.Fire();
+        this.clipper.ClearClip();
+        this.scheduler.Latest.Fire();
+        this.scheduler.Latest.Fire();
+
+        Assert.Equal(2, this.clipper.ClipCalls.Count);
+        Assert.Equal(this.clipper.WindowBorders, this.clipper.CurrentClip);
+    }
+
+    [Fact]
     public void Check_WhenWindowsClampsClip_DoesNotClipAgain()
     {
         // a window partly off screen gets a clip Windows clamps to the screen, which never equals the requested border

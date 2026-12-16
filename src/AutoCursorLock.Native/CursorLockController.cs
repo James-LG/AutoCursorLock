@@ -13,8 +13,9 @@ using Microsoft.Extensions.Logging;
 /// <remarks>
 /// Many games clear the cursor clip shortly after they gain focus, so the lock is checked again
 /// after <see cref="FocusReapplyDelay"/>, then on every reapply interval if one is set.
-/// Checks only re-clip the cursor when the lock is missing or the target area changed,
-/// since calling ClipCursor repeatedly makes the pointer stutter.
+/// Checks only re-clip the cursor when the target area changed or the current clip lets the cursor
+/// leave it, since calling ClipCursor repeatedly makes the pointer stutter. A tighter clip set by the
+/// game itself is left alone.
 /// </remarks>
 public sealed class CursorLockController : IDisposable
 {
@@ -145,9 +146,10 @@ public sealed class CursorLockController : IDisposable
             border = border.ApplyMargin(target.Margin);
         }
 
-        if (!force && border == this.appliedBorder && this.clipper.GetClip() == this.appliedClip)
+        if (!force && border == this.appliedBorder && this.appliedClip is { } appliedClip && this.clipper.GetClip() is { } clip && clip.IsWithin(appliedClip))
         {
-            // already locked to the right area
+            // Still locked to the right area, or the game set its own clip inside it, such as a single pixel
+            // while it captures the mouse; keep it rather than fight the game over a clip that is already safe.
             return;
         }
 

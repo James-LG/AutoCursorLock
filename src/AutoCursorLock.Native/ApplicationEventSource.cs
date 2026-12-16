@@ -63,7 +63,13 @@ public class ApplicationEventSource
 
     private void WinEventProc(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
     {
-        RaiseApplicationChanged(hwnd);
+        // Out-of-context events arrive asynchronously, so by the time one is handled its window may no longer
+        // be in front. Closing the alt-tab switcher, for example, reports an explorer window just after the
+        // game it switched to; trusting it would unlock the game, and no later event would lock it again.
+        // Treat the event as a signal that focus changed and act on the window that is in front now.
+        var foreground = NativeMethods.GetForegroundWindow();
+
+        RaiseApplicationChanged(foreground != IntPtr.Zero ? foreground : hwnd);
     }
 
     private void RaiseApplicationChanged(IntPtr hwnd)

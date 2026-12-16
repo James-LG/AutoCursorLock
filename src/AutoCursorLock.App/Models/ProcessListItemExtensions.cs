@@ -5,7 +5,6 @@ namespace AutoCursorLock.App.Models;
 
 using AutoCursorLock.Sdk.Models;
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -20,18 +19,14 @@ using System.Xml.Linq;
 internal static class ProcessListItemExtensions
 {
     /// <summary>
-    /// Creates a <see cref="ProcessListItem"/> from a path.
+    /// Creates a <see cref="ProcessListItem"/> from an executable's path, whether or not it is running.
     /// </summary>
-    /// <param name="path">The process' path.</param>
+    /// <param name="path">The executable's path.</param>
     /// <returns>The process list item.</returns>
-    /// <exception cref="AutoCursorLockException">If the process could not be found.</exception>
     public static ProcessListItem FromPath(string path)
     {
-        var process = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path))
-            .FirstOrDefault()
-            ?? throw new AutoCursorLockException($"Could not find process for path: {path}");
-
-        return FromAppLockSettings(new AppLockSettingsModel(process.ProcessName, path, AppLockType.Window, Margin: default, ReapplyLockInterval: default));
+        // Windows names a process after its executable file, so this matches the game once it runs.
+        return FromAppLockSettings(AppLockSettingsModel.FromNameAndPath(Path.GetFileNameWithoutExtension(path), path));
     }
 
     /// <summary>

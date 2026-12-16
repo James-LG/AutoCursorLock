@@ -6,6 +6,8 @@ namespace AutoCursorLock.Native;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Xml;
+using System.Xml.Linq;
 
 /// <summary>
 /// Handles application specific tasks.
@@ -21,6 +23,11 @@ public static class ApplicationHandler
     /// Window class of a UWP app's content window.
     /// </summary>
     private const string CoreWindowClassName = "Windows.UI.Core.CoreWindow";
+
+    /// <summary>
+    /// The longest path Windows allows, in characters, including the terminating null.
+    /// </summary>
+    private const int MaxPathLength = 32768;
 
     /// <summary>
     /// The Windows directory with a trailing separator; packages built into Windows are installed under it.
@@ -110,63 +117,35 @@ public static class ApplicationHandler
     }
 
     /// <summary>
-    /// Gets the size in pixel of a window's border.
-    /// </summary>
-    /// <param name="window">The handle of the window.</param>
-    /// <returns>Returns the border size in pixel.</returns>
-    public static BorderDimensions GetWindowBorderSizes(IntPtr window)
-    {
-        var windowBorderSizes = default(NativeMethods.NativeRectangle);
-
-        var styles = NativeMethods.GetWindowLong(window, NativeMethods.GetWindowLongIndex.GWL_STYLE);
-
-        // Window has title-bar
-        if (styles.HasFlag(NativeMethods.WindowStyles.WS_CAPTION))
-        {
-            windowBorderSizes.top += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYCAPTION);
-        }
-
-        // Window has re-sizable borders
-        if (styles.HasFlag(NativeMethods.WindowStyles.WS_THICKFRAME))
-        {
-            windowBorderSizes.left += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CXSIZEFRAME);
-            windowBorderSizes.right += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CXSIZEFRAME);
-            windowBorderSizes.top += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYSIZEFRAME);
-            windowBorderSizes.bottom += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYSIZEFRAME);
-        }
-        else if (styles.HasFlag(NativeMethods.WindowStyles.WS_BORDER) || styles.HasFlag(NativeMethods.WindowStyles.WS_CAPTION))
-        {
-            // Window has normal borders
-            windowBorderSizes.left += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CXFIXEDFRAME);
-            windowBorderSizes.right += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CXFIXEDFRAME);
-            windowBorderSizes.top += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYFIXEDFRAME);
-            windowBorderSizes.bottom += NativeMethods.GetSystemMetrics(NativeMethods.SystemMetric.SM_CYFIXEDFRAME);
-        }
-
-        return new BorderDimensions(windowBorderSizes.top, windowBorderSizes.bottom, windowBorderSizes.left, windowBorderSizes.right);
-    }
-
-    /// <summary>
-    /// Gets the border dimensions of the application.
+    /// Gets the screen area of a window's content, without its title bar or borders.
     /// </summary>
     /// <param name="window">The window handle.</param>
-    /// <returns>The border dimensions of the window.</returns>
-    /// <exception cref="InvalidOperationException">If the native methods could not get the window's rectangle.</exception>
+    /// <returns>The border dimensions of the window's content.</returns>
+    /// <exception cref="InvalidOperationException">If the window's content area could not be read or is empty, such as when it is minimized.</exception>
     public static BorderDimensions GetApplicationBorders(IntPtr window)
     {
-        if (NativeMethods.GetWindowRect(window, out var rect))
+        // A UWP frame draws the app's title bar inside its own client area; the app's content window sits below it.
+        if (GetClassName(window) == FrameWindowClassName && FindCoreWindow(window) is var coreWindow && coreWindow != IntPtr.Zero)
         {
-            var border = ApplicationHandler.GetWindowBorderSizes(window);
-
-            rect.top += border.Top;
-            rect.bottom -= border.Bottom;
-            rect.left += border.Left;
-            rect.right -= border.Right;
-
-            return new BorderDimensions(rect.top, rect.bottom, rect.left, rect.right);
+            window = coreWindow;
         }
 
-        throw new InvalidOperationException("Failed to get window rect.");
+        // The client area excludes the title bar and the resize borders, including the invisible
+        // resize area Windows 10 and later add outside the visible frame, which estimating the
+        // borders from system metrics leaves partly inside the lock.
+        var topLeft = default(NativeMethods.NativePoint);
+
+        if (!NativeMethods.GetClientRect(window, out var client) || !NativeMethods.ClientToScreen(window, ref topLeft))
+        {
+            throw new InvalidOperationException("Failed to get the window's client area.");
+        }
+
+        if (client.right <= 0 || client.bottom <= 0)
+        {
+            throw new InvalidOperationException("The window's client area is empty.");
+        }
+
+        return new BorderDimensions(topLeft.y, topLeft.y + client.bottom, topLeft.x, topLeft.x + client.right);
     }
 
     /// <summary>
@@ -202,8 +181,14 @@ public static class ApplicationHandler
 
         // The content window is not always parented to the frame, but the frame's
         // app user model id ("<package family name>!<app id>") still identifies the app.
-        var packageFamilyName = GetAppUserModelId(frameWindow)?.Split('!', 2)[0];
-        return string.IsNullOrEmpty(packageFamilyName) ? frameProcessId : FindPackageProcessId(packageFamilyName) ?? frameProcessId;
+        var appUserModelId = GetAppUserModelId(frameWindow)?.Split('!', 2);
+
+        if (appUserModelId is null || appUserModelId.Length != 2 || appUserModelId[0].Length == 0)
+        {
+            return frameProcessId;
+        }
+
+        return FindPackageProcessId(appUserModelId[0], appUserModelId[1]) ?? frameProcessId;
     }
 
     /// <summary>
@@ -213,41 +198,62 @@ public static class ApplicationHandler
     /// <returns>The process id, or 0 if the frame has no content window.</returns>
     private static uint GetCoreWindowProcessId(IntPtr frameWindow)
     {
-        uint processId = 0;
+        var coreWindow = FindCoreWindow(frameWindow);
 
-        // Stops at the first CoreWindow child and records the process that owns it.
-        bool FindCoreWindow(IntPtr childWindow, IntPtr lParam)
+        if (coreWindow == IntPtr.Zero)
+        {
+            return 0;
+        }
+
+        _ = NativeMethods.GetWindowThreadProcessId(coreWindow, out var processId);
+        return processId;
+    }
+
+    /// <summary>
+    /// Finds the UWP content window inside a frame window.
+    /// </summary>
+    /// <param name="frameWindow">The frame window handle.</param>
+    /// <returns>The content window handle, or <see cref="IntPtr.Zero"/> if the frame has none.</returns>
+    private static IntPtr FindCoreWindow(IntPtr frameWindow)
+    {
+        var coreWindow = IntPtr.Zero;
+
+        // Stops at the first CoreWindow child.
+        bool IsCoreWindow(IntPtr childWindow, IntPtr lParam)
         {
             if (GetClassName(childWindow) != CoreWindowClassName)
             {
                 return true; // keep looking
             }
 
-            _ = NativeMethods.GetWindowThreadProcessId(childWindow, out processId);
+            coreWindow = childWindow;
             return false; // found it, stop enumerating
         }
 
-        NativeMethods.EnumChildWindows(frameWindow, FindCoreWindow, IntPtr.Zero);
-        return processId;
+        NativeMethods.EnumChildWindows(frameWindow, IsCoreWindow, IntPtr.Zero);
+        return coreWindow;
     }
 
     /// <summary>
-    /// Finds the running process of a package, preferring one with a main window.
+    /// Finds the running process of an app in a package.
     /// </summary>
     /// <param name="packageFamilyName">The package family name.</param>
+    /// <param name="appId">The app's id within the package, from its app user model id.</param>
     /// <returns>The process id, or <see langword="null"/> if none is running.</returns>
-    private static uint? FindPackageProcessId(string packageFamilyName)
+    private static uint? FindPackageProcessId(string packageFamilyName, string appId)
     {
         var processes = Process.GetProcesses();
 
         try
         {
+            var appExecutablePath = default(string?);
+            uint? windowMatch = null;
             uint? firstMatch = null;
 
             foreach (var process in processes)
             {
-                // Every process of a package shares its family name, so prefer the one with a window
-                // (e.g. Spotify over SpotifyLauncher); a UWP game hosted in a frame may have none at all.
+                // Every process of a package shares its family name, including helpers such as
+                // backgroundTaskHost and RuntimeBroker, so match the app's own executable first.
                 var processId = (uint)process.Id;
 
                 if (!string.Equals(GetPackageName(processId, NativeMethods.GetPackageFamilyName), packageFamilyName, StringComparison.OrdinalIgnoreCase))
@@ -255,15 +261,23 @@ public static class ApplicationHandler
                     continue;
                 }
 
-                if (process.MainWindowHandle != IntPtr.Zero)
+                appExecutablePath ??= GetAppExecutablePath(processId, appId);
+
+                if (appExecutablePath is not null && string.Equals(GetProcessImagePath(processId), appExecutablePath, StringComparison.OrdinalIgnoreCase))
                 {
                     return processId;
+                }
+
+                // A suspended app may have no window, so these are only fallbacks.
+                if (windowMatch is null && process.MainWindowHandle != IntPtr.Zero)
+                {
+                    windowMatch = processId;
                 }
 
                 firstMatch ??= processId;
             }
 
-            return firstMatch;
+            return windowMatch ?? firstMatch;
         }
         finally
         {
@@ -325,7 +339,88 @@ public static class ApplicationHandler
     /// <returns>The package name, or <see langword="null"/> if the process is not packaged or cannot be opened.</returns>
     private static string? GetPackageName(uint processId, PackageStringGetter getPackageName)
     {
-        // Limited access is enough for package queries and works on most processes without elevation.
+        return QueryProcess(processId, processHandle => GetNativeString((ref uint length, StringBuilder? buffer) => getPackageName(processHandle, ref length, buffer)));
+    }
+
+    /// <summary>
+    /// Gets the full path of a process's executable.
+    /// </summary>
+    /// <param name="processId">The process id.</param>
+    /// <returns>The path, or <see langword="null"/> if the process cannot be opened.</returns>
+    private static string? GetProcessImagePath(uint processId)
+    {
+        return QueryProcess(processId, processHandle =>
+        {
+            // The function does not report the size it needs, so grow the buffer until the path fits,
+            // up to the longest path Windows allows.
+            for (var capacity = 1024; capacity <= MaxPathLength; capacity *= 2)
+            {
+                var buffer = new StringBuilder(capacity);
+                var length = (uint)buffer.Capacity;
+
+                if (NativeMethods.QueryFullProcessImageName(processHandle, 0, buffer, ref length))
+                {
+                    return buffer.ToString();
+                }
+
+                if (Marshal.GetLastWin32Error() != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
+                {
+                    return null;
+                }
+            }
+
+            return null;
+        });
+    }
+
+    /// <summary>
+    /// Gets the full path of the executable that an app in a package runs, as declared in the package's manifest.
+    /// </summary>
+    /// <param name="processId">The id of any process of the package.</param>
+    /// <param name="appId">The app's id within the package.</param>
+    /// <returns>The path, or <see langword="null"/> if it cannot be read.</returns>
+    private static string? GetAppExecutablePath(uint processId, string appId)
+    {
+        var packageFullName = GetPackageName(processId, NativeMethods.GetPackageFullName);
+
+        if (packageFullName is null)
+        {
+            return null;
+        }
+
+        var packagePath = GetNativeString((ref uint length, StringBuilder? buffer) => NativeMethods.GetPackagePathByFullName(packageFullName, ref length, buffer));
+
+        if (packagePath is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            // <Application Id="App" Executable="WinStore.App.exe"> in AppxManifest.xml; the path is relative to the package.
+            var executable = XDocument.Load(Path.Combine(packagePath, "AppxManifest.xml"))
+                .Descendants()
+                .Where(element => element.Name.LocalName == "Application" && element.Attribute("Id")?.Value == appId)
+                .Select(element => element.Attribute("Executable")?.Value)
+                .FirstOrDefault();
+
+            return executable is null ? null : Path.GetFullPath(Path.Combine(packagePath, executable));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Opens a process with limited access, runs a query on its handle and closes it.
+    /// </summary>
+    /// <param name="processId">The process id.</param>
+    /// <param name="query">The query to run on the process handle.</param>
+    /// <returns>The query's result, or <see langword="null"/> if the process cannot be opened.</returns>
+    private static string? QueryProcess(uint processId, Func<IntPtr, string?> query)
+    {
+        // Limited access is enough for package and path queries and works on most processes without elevation.
         var processHandle = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
 
         if (processHandle == IntPtr.Zero)
@@ -335,7 +430,7 @@ public static class ApplicationHandler
 
         try
         {
-            return GetNativeString((ref uint length, StringBuilder? buffer) => getPackageName(processHandle, ref length, buffer));
+            return query(processHandle);
         }
         finally
         {
